@@ -1,0 +1,104 @@
+# TASKS.md — Development Roadmap & Milestones
+
+This document tracks ChaosPilot's progressive delivery plan. Each milestone must meet its **Acceptance Criteria** with verified command/test output before moving to the next phase.
+
+---
+
+## Milestone 0: Foundation & Engineering Setup (In Progress)
+
+**Objective:** Establish repository structure, engineering guardrails, architecture boundaries, and testing standards before writing application code.
+
+* [x] Inspect local environment and empty repository state.
+* [x] Define monorepo layout and progressive technology rules.
+* [x] Author foundational documentation (`README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DESIGN_DECISIONS.md`, `TASKS.md`, `TESTING.md`).
+* [ ] Relocate working Git clone from Windows OneDrive path into WSL2 Ubuntu native Linux filesystem (owner action).
+* [ ] Verify prerequisite toolchains in target dev environment (`git`, `go`, `python3`, `docker`, `docker compose`).
+
+**Acceptance Criteria:**
+* All 6 root documentation files exist, are internally consistent, and clearly separate MVP scope from deferred infrastructure.
+* No empty directories or unapproved application/infrastructure files exist.
+* Target WSL2 Ubuntu dev environment reports working `go version`, `python3 --version`, and `docker info`.
+
+---
+
+## Milestone 1: Observable Sample Distributed Workload & Fault Gate (MVP Base)
+
+**Objective:** Build a minimal, realistic distributed target application and local Compose harness so failures can be injected and observed deterministically.
+
+* [ ] Add repo hygiene files (`.gitignore`, `.editorconfig`).
+* [ ] Implement a 2-service sample workload in `workloads/` (e.g., `order-api` calling `payment-service` over HTTP).
+* [ ] Instrument both services with `/healthz`, `/readyz`, structured JSON logging, and Prometheus `/metrics` (request rate, error count, latency histogram).
+* [ ] Add `deploy/` Docker Compose definition running the sample workload, Toxiproxy on the inter-service path, and Prometheus scraping.
+* [ ] Add repeatable fault-injection script/helper in `scripts/` (e.g., inject latency/timeout or downstream failure via Toxiproxy and clear it).
+
+**Acceptance Criteria:**
+* `docker compose up` starts the sample workload, Toxiproxy, and Prometheus cleanly in WSL2.
+* Sending traffic to `order-api` succeeds under normal conditions and exposes expected Prometheus metrics.
+* Triggering a Toxiproxy fault produces measurable error-rate / latency degradation in `/metrics` and structured logs.
+
+---
+
+## Milestone 2: Telemetry Collection, Anomaly Detection & Incident Manager (MVP Control Plane)
+
+**Objective:** Build the Go control-plane service that detects abnormal behavior and manages incident lifecycles in PostgreSQL.
+
+* [ ] Define initial contracts in `contracts/` for anomaly events, incidents, and evidence snapshots.
+* [ ] Add PostgreSQL to `deploy/` Compose stack with schema migrations for `incidents`, `incident_events`, and `recovery_actions`.
+* [ ] Build Go telemetry collector & deterministic anomaly detector in `services/` (rolling-window error-rate / p95 latency / health-check rules with hysteresis).
+* [ ] Build Go incident manager with explicit state machine (`OPEN` → `INVESTIGATING` → `RECOVERY_PENDING` → `RECOVERING` → `VERIFYING` → `RESOLVED` / `ESCALATED`) and HTTP API.
+* [ ] Write unit tests for anomaly rules, deduplication, and state-machine transitions, plus integration tests against PostgreSQL.
+
+**Acceptance Criteria:**
+* Normal traffic produces zero false-positive incidents over a sustained baseline window.
+* Injecting a Toxiproxy fault opens exactly one deduplicated incident in PostgreSQL within the configured detection window (TTD measured).
+* Clearing the fault or transitioning state records complete timestamped audit entries in `incident_events`.
+
+---
+
+## Milestone 3: AI-Assisted Root-Cause Investigation (MVP Reasoning Plane)
+
+**Objective:** Build the Python AI investigation service that inspects incident evidence via read-only tools and returns structured, schema-validated RCA proposals.
+
+* [ ] Define strict JSON/OpenAPI contract in `contracts/` for investigation requests, read-only diagnostic tool responses, and RCA proposals.
+* [ ] Implement Python investigation agent in `agents/` (LangGraph workflow with bounded step/timeout budget and read-only tools querying Go control-plane metrics/logs/topology APIs).
+* [ ] Enforce strict output schema validation (`affected_component`, `root_cause_summary`, `evidence_citations`, `confidence`, `recommended_action`).
+* [ ] Build deterministic unit tests (mocked tool outputs) and an offline replay eval suite using saved incident fixtures.
+* [ ] Connect Go incident manager to dispatch `OPEN` incidents to the Python investigation endpoint and store RCA results in PostgreSQL.
+
+**Acceptance Criteria:**
+* All deterministic Python unit tests and offline replay evals pass without calling unmocked external recovery actuators.
+* Given a Toxiproxy latency/outage incident on `payment-service`, the agent identifies the degraded dependency with cited metric/log evidence and outputs a valid schema response.
+* Malformed or out-of-budget LLM responses fail safely without crashing the incident pipeline (incident transitions cleanly to `ESCALATED` or retries within bounds).
+
+---
+
+## Milestone 4: Policy-Controlled Recovery & Closed-Loop Chaos Validation (MVP Complete)
+
+**Objective:** Close the autonomous loop safely with deterministic Go policy enforcement, bounded recovery execution, post-action verification, and reliability reporting.
+
+* [ ] Implement deterministic Go Policy Engine (`services/`):
+  * Action allowlist & target validation
+  * Per-service cooldown & rate limiting
+  * Blast-radius guard
+  * Confidence threshold & `dry-run` vs. `auto-execute` modes
+* [ ] Implement bounded recovery actuators for the sample workload (e.g., enable circuit breaker/fallback mode, restart unhealthy container/process, reset fault toggle in controlled test scenarios).
+* [ ] Implement post-recovery SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`).
+* [ ] Implement reliability summary endpoint/report (TTD, time to diagnose, TTR/MTTR, policy accept/reject counts).
+* [ ] Run end-to-end closed-loop chaos scenarios proving both **safe recovery** and **safe rejection** of disallowed/cooldown-violating proposals.
+
+**Acceptance Criteria:**
+* End-to-end chaos tests demonstrate automated detection, AI RCA, policy approval, bounded recovery, and verified return to SLO within target TTR.
+* Adversarial/unit policy tests confirm unsafe actions, unknown targets, low-confidence proposals, and cooldown violations are deterministically rejected (`fail closed`).
+* Reliability metrics (TTD, diagnosis duration, TTR) are persisted and queryable per incident.
+
+---
+
+## Milestone 5: Post-MVP Extensions (Deferred — Trigger-Gated Only)
+
+Each item below remains **unscheduled** until its architectural trigger in [ARCHITECTURE.md](ARCHITECTURE.md) is met and approved via a new ADR in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md):
+
+* [ ] **Observability Expansion:** OpenTelemetry distributed tracing, Loki log aggregation, Tempo trace backend, and Grafana dashboards.
+* [ ] **Coordination Cache:** Redis for distributed locks/cooldowns when running multiple control-plane replicas.
+* [ ] **Event Streaming:** Kafka for high-volume telemetry decoupling and multi-consumer event replay.
+* [ ] **Durable Workflows:** Temporal for long-running, multi-step escalation and human-approval workflows.
+* [ ] **Cluster Orchestration:** Kubernetes deployment manifests and K8s-native recovery actuators (pod restart, rollout undo, HPA adjustment).

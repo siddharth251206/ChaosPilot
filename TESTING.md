@@ -1,0 +1,76 @@
+# TESTING.md — Testing Philosophy, Strategy & Verification Criteria
+
+ChaosPilot is a reliability engineering platform: if its detectors flap, its state machine corrupts incident history, or its policy gate fails open, the platform itself becomes an outage multiplier. Testing is therefore treated as a first-class design requirement from Milestone 1 onward.
+
+---
+
+## 1. Core Testing Principles
+
+1. **Evidence over assumption:** No change is considered complete until the relevant tests and checks pass *after* the final edit and their actual output is observed.
+2. **Test deterministic logic exhaustively; bound and evaluate probabilistic logic:**
+   * Go control-plane logic (anomaly detection, deduplication, incident transitions, policy enforcement) must be 100% deterministic and verified with table-driven unit tests.
+   * Python AI agent logic must separate deterministic plumbing (tool adapters, schema validation, budget enforcement, graph routing) from LLM inference, testing plumbing deterministically and evaluating reasoning via offline incident replay fixtures.
+3. **Fail closed on safety boundaries:** Every policy rule must have negative tests proving unsafe, unknown, low-confidence, or cooldown-violating proposals are rejected.
+4. **Reproduce real failure modes:** MVP validation is incomplete until real fault-injection tests via Toxiproxy exercise the full loop in Docker Compose.
+
+---
+
+## 2. Verification Hierarchy
+
+Prefer stronger, closer-to-reality checks as changes move from local logic to cross-service behavior:
+
+1. **Static Checks & Linters:** `gofmt`, `go vet`, Python type checks / linter (`ruff` / `mypy` when adopted).
+2. **Unit Tests (Fast, Offline):**
+   * Go `go test ./...` for anomaly rules, state machines, policy engine, and HTTP handlers.
+   * Python `pytest` for diagnostic tool wrappers, prompt/output schema validators, and graph state routing using mocked tool responses.
+3. **Contract & Schema Tests:** Validate Go producers/consumers and Python Pydantic models against shared schemas in `contracts/`.
+4. **Integration Tests (Real Dependencies):** Run against containerized PostgreSQL and sample workload containers via Docker Compose (no mocked SQL drivers for repository/migration tests).
+5. **Offline Agent Replay Evals:** Replay recorded incident snapshots (metrics + logs from real Toxiproxy fault runs) through the Python agent to verify RCA accuracy, evidence citation, and schema compliance without drifting silently across prompt/model changes.
+6. **End-to-End Closed-Loop Chaos Tests:** Inject controlled faults into `workloads/` via Toxiproxy and assert the full Observe → Detect → Incident → Investigate → Policy Gate → Recover → Verify cycle.
+
+---
+
+## 3. Layer-by-Layer Testing Strategy
+
+### 3.1 Sample Workload (`workloads/`)
+* Unit tests for request handling, fault-toggle behavior (if any), and metric emission.
+* Health/readiness contract checks (`/healthz`, `/readyz`, `/metrics`).
+
+### 3.2 Go Control Plane (`services/`)
+* **Anomaly Detector:** Table-driven tests covering baseline traffic (no false positives), single-spike hysteresis (no flapping), sustained error/latency breaches, and recovery/clearing edges.
+* **Incident Manager:** State-machine transition matrix tests (valid transitions succeed, invalid transitions return explicit errors), deduplication tests (repeated anomalies attach to existing open incident instead of opening duplicates), and PostgreSQL migration/query integration tests.
+* **Policy Engine (Critical):**
+  * Allowlisted action + valid target + met confidence + clear cooldown → **ALLOW**.
+  * Disallowed action type (e.g., arbitrary shell or unlisted action) → **DENY**.
+  * Unknown target service → **DENY**.
+  * Active cooldown window or exceeded max actions per window → **DENY**.
+  * Below-threshold confidence or missing evidence → **DENY / ESCALATE**.
+  * `dry-run` mode → evaluates policy and logs `WOULD_EXECUTE`, performs zero mutations.
+
+### 3.3 Python Investigation Agents (`agents/`)
+* **Tool Adapters:** Unit tests with mocked HTTP responses (including 500s, timeouts, malformed JSON, empty logs) to verify graceful degradation.
+* **Output & Budget Guards:** Tests verifying malformed LLM outputs are rejected by schema validation and infinite tool loops terminate at the configured step/token/time budget.
+* **Replay Evaluations:** Versioned JSON fixtures of real incident evidence asserting expected `affected_component` and valid `recommended_action` classification.
+
+---
+
+## 4. Reliability & Recovery Metrics
+
+Every closed-loop chaos test and incident run should measure and record:
+
+| Metric | Definition | Why It Matters |
+| :--- | :--- | :--- |
+| **TTD (Time to Detect)** | `incident.opened_at - fault_injected_at` | Measures detector responsiveness vs. hysteresis noise filtering. |
+| **TTI (Time to Investigate)** | `rca_completed_at - investigation_started_at` | Measures AI diagnostic latency and tool-call efficiency. |
+| **TTR / MTTR (Time to Recover)** | `incident.resolved_at - fault_injected_at` | Measures end-to-end autonomous recovery effectiveness. |
+| **False Positive Rate** | Incidents opened during healthy baseline runs | Ensures detector thresholds don't cause alert fatigue. |
+| **Policy Rejection Accuracy** | Rate of unsafe/disallowed proposals caught by Go policy gate | Verifies deterministic safety boundary holds under bad AI suggestions. |
+| **Post-Recovery Stability** | Absence of re-triggered incident within cooldown/verification window | Confirms mitigation actually fixed symptoms rather than masking them briefly. |
+
+---
+
+## 5. Rules for Running & Reporting Tests
+
+* Run targeted unit tests during development and full affected suites before marking any task complete.
+* Never report "tests passed" without running them after the final edit and citing the exact command and observed pass/fail/skip counts.
+* If integration or Docker-based chaos tests cannot run (e.g., Docker daemon offline), explicitly mark them as **not executed** rather than inferring success from unit tests.
