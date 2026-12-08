@@ -1,0 +1,85 @@
+# ChaosPilot API
+
+`services/api` is the initial Go HTTP control-plane service foundation for **ChaosPilot**. It provides structured JSON logging, explicit HTTP server timeouts, liveness/readiness endpoints, and graceful signal-driven shutdown (`SIGINT` / `SIGTERM`) using only the Go standard library.
+
+---
+
+## Endpoints
+
+All responses use `Content-Type: application/json; charset=utf-8`.
+
+| Method | Path | Success Status | Description |
+| :--- | :--- | :--- | :--- |
+| `GET`, `HEAD` | `/healthz` | `200 OK` | Liveness probe. Returns `{"status":"alive"}` while the process is running (`HEAD` omits body). |
+| `GET`, `HEAD` | `/readyz` | `200 OK` / `503 Service Unavailable` | Readiness probe. Returns `{"status":"ready"}` when accepting traffic, or `{"status":"not_ready"}` during shutdown/unready state (`HEAD` omits body). |
+| `GET`, `HEAD` | `/` | `200 OK` | Service metadata (`service`, `version`, `status`) (`HEAD` omits body). |
+
+* Unknown paths return `404 Not Found` with `{"error":"not_found","message":"..."}`.
+* Unsupported HTTP methods on known paths return `405 Method Not Allowed` with an `Allow: GET, HEAD` header and `{"error":"method_not_allowed","message":"..."}`.
+
+---
+
+## Configuration
+
+Configuration is loaded from environment variables at startup:
+
+| Variable | Default | Valid Values / Format | Description |
+| :--- | :--- | :--- | :--- |
+| `CHAOSPILOT_LISTEN_ADDR` | `:8080` | Non-empty host:port | TCP address the HTTP server binds to. |
+| `CHAOSPILOT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Minimum `log/slog` JSON log level. |
+| `CHAOSPILOT_SHUTDOWN_TIMEOUT` | `10s` | Positive Go duration (e.g. `5s`, `30s`) | Maximum time allowed for graceful shutdown before exiting. |
+
+---
+
+## Running Locally
+
+From `services/api/`:
+
+```bash
+go run ./cmd/api
+```
+
+With custom environment variables:
+
+```bash
+CHAOSPILOT_LISTEN_ADDR="127.0.0.1:8080" \
+CHAOSPILOT_LOG_LEVEL="debug" \
+CHAOSPILOT_SHUTDOWN_TIMEOUT="15s" \
+go run ./cmd/api
+```
+
+Press `Ctrl+C` (`SIGINT`) or send `SIGTERM` to trigger graceful shutdown.
+
+---
+
+## Running Tests & Static Checks
+
+From `services/api/`:
+
+```bash
+gofmt -l .
+go vet ./...
+go test -v ./...
+go test -race ./...
+```
+
+---
+
+## Example `curl` Requests
+
+```bash
+# Service info
+curl -i http://localhost:8080/
+
+# Liveness check
+curl -i http://localhost:8080/healthz
+
+# Readiness check
+curl -i http://localhost:8080/readyz
+
+# Unknown route (404 JSON)
+curl -i http://localhost:8080/unknown
+
+# Unsupported method (405 JSON)
+curl -i -X POST http://localhost:8080/healthz
+```
