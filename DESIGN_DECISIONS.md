@@ -85,3 +85,19 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Develop directly inside `OneDrive\Desktop` on Windows:* High risk of OneDrive syncing `.venv`, build caches, or container volumes and degrading WSL2/Docker I/O performance.
 * **Trade-offs & Consequences:** Requires a one-time clean clone/relocation into WSL2 Ubuntu before Milestone 1; all scripts and configs written in this repo must remain OS-portable (LF line endings for shell scripts, no hardcoded Windows/OneDrive paths).
 * **Revisit Trigger:** Complete once Milestone 1 environment verification passes inside WSL2 Ubuntu.
+
+## ADR-007: Multi-stage Docker Builds for Go Services
+
+- Status: Accepted
+- Date: 2026-12-16
+- Decision: Build Go services in a dedicated compilation stage
+  and package their executables in an Alpine runtime image
+  with non-root execution.
+- Rationale: Reduce deployment size, runtime dependencies
+  and attack surface.
+- Alternative: Scratch images are smaller but provide fewer
+  runtime debugging utilities.
+- Measured result: Payment Service image disk usage reduced
+  from 1.44 GB to 22.7 MB (98.42% reduction).
+- Verification: Health, readiness, payment approval,
+  payment decline and non-root execution verified.
