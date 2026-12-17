@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -139,4 +140,146 @@ func TestConcurrentDependencyTracking(t *testing.T) {
 	if got := testutil.ToFloat64(m.dependencyInFlight.WithLabelValues("payment-service", "create_payment")); got != 0 {
 		t.Fatalf("post-concurrency in-flight = %v, want 0", got)
 	}
+}
+
+func TestInboundCancellationPanicAndUnwrap(t *testing.T) {
+	t.Parallel()
+
+	t.Run("cancellation before vs after commit", func(t *testing.T) {
+		t.Parallel()
+
+		m := New()
+		ctx1, cancel1 := context.WithCancel(context.Background())
+		cancel1()
+
+		h1 := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		h1.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/orders", nil).WithContext(ctx1))
+
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "499")); got != 1 {
+			t.Fatalf("http_requests_total{code=499} = %v, want 1", got)
+		}
+
+		ctx2, cancel2 := context.WithCancel(context.Background())
+		h2 := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusCreated)
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("Flush failed through metrics wrapper: %v", err)
+			}
+			cancel2()
+		}))
+		rec2 := httptest.NewRecorder()
+		h2.ServeHTTP(rec2, httptest.NewRequest(http.MethodPost, "/orders", nil).WithContext(ctx2))
+
+		if !rec2.Flushed {
+			t.Fatal("expected ResponseRecorder.Flushed via Unwrap()")
+		}
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "201")); got != 1 {
+			t.Fatalf("http_requests_total{code=201} = %v, want 1", got)
+		}
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "499")); got != 1 {
+			t.Fatalf("committed response must not increment 499, got %v", got)
+		}
+	})
+
+	t.Run("panic before and after commit", func(t *testing.T) {
+		t.Parallel()
+
+		m := New()
+		hBefore := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			panic("boom-before")
+		}))
+
+		var recBefore any
+		func() {
+			defer func() { recBefore = recover() }()
+			hBefore.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/orders", nil))
+		}()
+		if recBefore != "boom-before" {
+			t.Fatalf("expected panic propagation, got %v", recBefore)
+		}
+
+		hAfter := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusCreated)
+			panic("boom-after")
+		}))
+
+		var recAfter any
+		func() {
+			defer func() { recAfter = recover() }()
+			hAfter.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/orders", nil))
+		}()
+		if recAfter != "boom-after" {
+			t.Fatalf("expected panic propagation, got %v", recAfter)
+		}
+
+		if got := testutil.ToFloat64(m.requestsInFlight); got != 0 {
+			t.Fatalf("in-flight after panics = %v, want 0", got)
+		}
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "500")); got != 1 {
+			t.Fatalf("code=500 count = %v, want 1", got)
+		}
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "201")); got != 1 {
+			t.Fatalf("code=201 count = %v, want 1", got)
+		}
+		if got := testutil.ToFloat64(m.panicsTotal.WithLabelValues("post", "/orders", "500", "false")); got != 1 {
+			t.Fatalf("panics{code=500,committed=false} = %v, want 1", got)
+		}
+		if got := testutil.ToFloat64(m.panicsTotal.WithLabelValues("post", "/orders", "201", "true")); got != 1 {
+			t.Fatalf("panics{code=201,committed=true} = %v, want 1", got)
+		}
+		if count := gatherMap(t, m)["http_request_duration_seconds"].GetMetric()[0].GetHistogram().GetSampleCount(); count != 2 {
+			t.Fatalf("duration sample count = %d, want 2", count)
+		}
+	})
+
+	t.Run("panic after HTTP 500, normal HTTP 500, 1xx, and Flush commitment", func(t *testing.T) {
+		t.Parallel()
+
+		m := New()
+
+		// Panic after HTTP 500 + normal HTTP 500.
+		hPanic500 := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			panic("boom-after-500")
+		}))
+		hNormal500 := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+
+		func() {
+			defer func() { _ = recover() }()
+			hPanic500.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/orders", nil))
+		}()
+		hNormal500.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/orders", nil))
+
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "500")); got != 2 {
+			t.Fatalf("code=500 count = %v, want 2", got)
+		}
+		if got := testutil.ToFloat64(m.panicsTotal.WithLabelValues("post", "/orders", "500", "true")); got != 1 {
+			t.Fatalf("panics{code=500,committed=true} = %v, want 1", got)
+		}
+
+		// 1xx followed by Flush commits implicit 200.
+		h1xxFlushPanic := m.Instrument("/orders", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusEarlyHints)
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("Flush failed: %v", err)
+			}
+			panic("boom-after-flush")
+		}))
+		rec := httptest.NewRecorder()
+		func() {
+			defer func() { _ = recover() }()
+			h1xxFlushPanic.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", nil))
+		}()
+		if !rec.Flushed {
+			t.Fatal("expected ResponseRecorder.Flushed")
+		}
+		if got := testutil.ToFloat64(m.requestsTotal.WithLabelValues("post", "/orders", "200")); got != 1 {
+			t.Fatalf("expected implicit 200 count=1 after 1xx+Flush+panic, got %v", got)
+		}
+		if got := testutil.ToFloat64(m.panicsTotal.WithLabelValues("post", "/orders", "200", "true")); got != 1 {
+			t.Fatalf("expected panics{code=200,committed=true}=1, got %v", got)
+		}
+	})
 }

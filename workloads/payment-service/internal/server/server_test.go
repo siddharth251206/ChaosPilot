@@ -672,7 +672,9 @@ func TestServerTimeoutsAndGracefulShutdown(t *testing.T) {
 	}()
 
 	// Exercise live HTTP POST /payments before shutdown.
-	client := &http.Client{Timeout: 3 * time.Second}
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Timeout: 3 * time.Second, Transport: tr}
 	baseURL := "http://" + ln.Addr().String()
 
 	payReq, err := http.NewRequest(http.MethodPost, baseURL+"/payments", strings.NewReader(`{"order_id":"ord-live","amount_cents":500,"currency":"USD"}`))
@@ -686,6 +688,7 @@ func TestServerTimeoutsAndGracefulShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("live POST /payments failed: %v", err)
 	}
+	_, _ = io.Copy(io.Discard, payResp.Body)
 	_ = payResp.Body.Close()
 	if payResp.StatusCode != http.StatusOK {
 		t.Fatalf("live POST /payments status = %d, want 200", payResp.StatusCode)
@@ -1080,5 +1083,38 @@ func TestConcurrentPaymentMetrics(t *testing.T) {
 
 	if got := families["http_requests_in_flight"].GetMetric()[0].GetGauge().GetValue(); got != 0 {
 		t.Fatalf("in-flight gauge after concurrency = %v, want 0", got)
+	}
+}
+
+func TestServerPanicMetricsExposition(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestServer(t)
+
+	panickingRoute := srv.requestMiddleware(srv.metrics.Instrument("/payments", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("handler-crash")
+	})))
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		panickingRoute.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/payments", nil))
+	}()
+	if recovered != "handler-crash" {
+		t.Fatalf("expected panic propagation, got %v", recovered)
+	}
+
+	families := scrapeMetrics(t, srv)
+	if m := findMetricByLabels(families["http_requests_total"], map[string]string{"method": "post", "route": "/payments", "code": "500"}); m == nil || m.GetCounter().GetValue() != 1 {
+		t.Fatalf("expected http_requests_total{code=500}=1, got %+v", families["http_requests_total"])
+	}
+	if m := findMetricByLabels(families["http_request_panics_total"], map[string]string{"method": "post", "route": "/payments", "code": "500", "committed": "false"}); m == nil || m.GetCounter().GetValue() != 1 {
+		t.Fatalf("expected http_request_panics_total{code=500,committed=false}=1, got %+v", families["http_request_panics_total"])
+	}
+	if m := findMetricByLabels(families["http_request_duration_seconds"], map[string]string{"method": "post", "route": "/payments"}); m == nil || m.GetHistogram().GetSampleCount() != 1 {
+		t.Fatalf("expected 1 duration observation, got %+v", families["http_request_duration_seconds"])
+	}
+	if got := families["http_requests_in_flight"].GetMetric()[0].GetGauge().GetValue(); got != 0 {
+		t.Fatalf("in-flight after panic = %v, want 0", got)
 	}
 }

@@ -27,13 +27,19 @@ All responses use `Content-Type: application/json; charset=utf-8` and echo a val
 
 | Metric | Type | Labels | Description |
 | :--- | :--- | :--- | :--- |
-| `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/payments` requests partitioned by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/payments"`, and HTTP status code (`200`, `400`, `402`, `405`, `413`). |
+| `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/payments` requests partitioned by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/payments"`, and status code (`200`, `400`, `402`, `405`, `413`, synthetic `499` on no-response caller cancellation, or synthetic `500` on uncommitted panic). |
 | `http_request_duration_seconds` | `HistogramVec` | `method`, `route` | `/payments` request latency in seconds with buckets `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10`. |
 | `http_requests_in_flight` | `Gauge` | *(none)* | Current number of active `/payments` requests. |
+| `http_request_panics_total` | `CounterVec` | `method`, `route`, `code`, `committed` | Total panicking `/payments` requests (`code` matches `http_requests_total`, `committed="true"` or `"false"`). |
 
-* **Cardinality & Label Hygiene:** `/healthz`, `/readyz`, `/metrics`, `/`, and unmatched routes (`404`) are excluded from business metrics. Request IDs, payment IDs, order IDs, and raw request paths are never used as labels.
+* **Cardinality & Label Hygiene:** `/healthz`, `/readyz`, `/metrics`, `/`, and unmatched routes (`404`) are excluded from business metrics. Request IDs, payment IDs, order IDs, panic messages, and raw request paths are never used as labels.
 * **Business vs. Technical Outcomes:** `402 Payment Required` is recorded directly in `http_requests_total{code="402"}` as a normal business decline rather than a separate technical error counter.
-* **Panics & Incomplete Requests:** `promhttp.InstrumentHandlerInFlight` decrements `http_requests_in_flight` inside `defer`, so a panic still returns the gauge to zero. `InstrumentHandlerCounter` and `InstrumentHandlerDuration` record after `next.ServeHTTP` returns normally, so panicking handlers do not record misleading counts or latencies. If a handler exits without calling `WriteHeader`, `promhttp`'s response delegator defaults `code` to `200` (all Payment Service handlers explicitly write status codes).
+* **Cancellation, Panics & Incomplete Requests:**
+  * `promhttp.InstrumentHandlerInFlight` wraps the handler and decrements `http_requests_in_flight` via `defer`, so the gauge always returns to zero.
+  * A `defer`-based `responseTracker` (supporting `1xx` pass-through, implicit `200` on `Write` or `Flush`/`FlushError`, and `Unwrap`) records `http_requests_total` and `http_request_duration_seconds` exactly once per request without swallowing panics (`net/http.Server` panic semantics preserved).
+  * If a handler panics **before** headers are written, `http_requests_total` records synthetic `code="500"` and `http_request_panics_total` increments with `code="500", committed="false"`. If a panic occurs **after** headers are written, `http_requests_total` preserves the committed status code and `http_request_panics_total` increments with that same `code` and `committed="true"`.
+  * **Anomaly detection without double-counting:** Compute total technical failures as `sum(http_requests_total{code=~"5.."}) + sum(http_request_panics_total{code!~"5.."})` (so uncommitted panics and panics after HTTP `500` are counted once under `5xx`, while panics after non-`5xx` committed codes such as `200` are counted once via `http_request_panics_total{code!~"5.."}`).
+  * If a handler returns normally without writing headers and `r.Context().Err()` is `context.Canceled`, `code="499"` is recorded as a synthetic telemetry classification (not a transmitted HTTP status); otherwise an uncommitted normal return defaults to `code="200"`.
 
 ---
 

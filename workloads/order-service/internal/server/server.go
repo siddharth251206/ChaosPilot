@@ -250,7 +250,7 @@ func (s *Server) requestMiddleware(next http.Handler) http.Handler {
 
 		status := rec.status
 		canceled := false
-		if !rec.wroteHeader && r.Context().Err() != nil {
+		if !rec.wroteHeader && errors.Is(r.Context().Err(), context.Canceled) {
 			status = 499
 			canceled = true
 		} else if status == 0 {

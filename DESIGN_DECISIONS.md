@@ -138,3 +138,22 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Record dependency metrics inside HTTP handlers (`server/handlers.go`):* Cannot distinguish `transport_error`, `upstream_error`, and `invalid_response` without leaking internal HTTP failure taxonomy into `server` error contracts, and couples instrumentation to handler code rather than the client boundary.
 * **Trade-offs & Consequences:** Keeps `server` error handling (`502` vs. `504`) unchanged while giving Prometheus fine-grained failure taxonomy; requires passing the server's `*metrics.Metrics` instance to `NewPaymentClientWithMetrics` at startup. Callers invoking `NewPaymentClient` without metrics remain safe (nil-safe no-op tracking).
 * **Revisit Trigger:** If Order Service adds multiple downstream dependencies or adopts OpenTelemetry client tracing spans alongside Prometheus metrics.
+
+---
+
+## ADR-010: Defer-Based Inbound Panic and Synthetic Cancellation Telemetry
+
+* **Status:** Accepted
+* **Date:** 2026-12-17
+* **Context:** Official `promhttp.InstrumentHandlerCounter` and `promhttp.InstrumentHandlerDuration` record metrics after `next.ServeHTTP` returns normally (without `defer`) and default `code="200"` whenever `WriteHeader` was not called. This caused two telemetry inaccuracies: (1) Order Service's no-write caller cancellations (`status: 499` in structured logs) were emitted as `http_requests_total{code="200"}`, and (2) panicking handlers decremented `http_requests_in_flight` but emitted zero counter or duration observations.
+* **Decision:**
+  * Keep `promhttp.InstrumentHandlerInFlight` for in-flight gauge tracking (`defer g.Dec()`), and replace `InstrumentHandlerCounter` + `InstrumentHandlerDuration` inside `internal/metrics.Instrument` with a minimal `defer`-based observer using a `responseTracker` wrapper (`1xx` pass-through, `Flush`/`FlushError` commitment tracking, and `Unwrap()` preserved) and `panicked := true` sentinel (never calling `recover()`).
+  * Classify uncommitted caller cancellations (`!wroteHeader && errors.Is(r.Context().Err(), context.Canceled)`) as synthetic telemetry `code="499"` while preserving actual status codes once headers are committed.
+  * Emit `http_request_panics_total{method, route, code, committed}` (`code` matching `http_requests_total`, `committed` as `"true"`/`"false"`) alongside `http_requests_total` (synthetic `code="500"` when `committed="false"`, or preserved committed `code` when `committed="true"`) and a single `http_request_duration_seconds` observation.
+  * Keep outbound `PaymentClient.ProcessPayment` panic unwinding (`outcome == ""`) so `dependency_requests_in_flight` returns to zero without emitting a false `success` outcome.
+* **Alternatives Considered:**
+  * *Emit an HTTP `408` or `499` wire response on caller cancellation:* Avoids `promhttp`'s `200` default, but writes a misleading response to an already-disconnected socket and triggers broken-pipe write errors.
+  * *Use `recover()` middleware to convert panics into HTTP `500` responses:* Enables `promhttp` normal-return recording, but alters standard `net/http.Server` panic isolation/stack traces and risks swallowing panics unexpectedly.
+  * *Omit `code` from `http_request_panics_total` and add `committed="true"` panics to `5xx`:* Double-counts requests that commit HTTP `500` and subsequently panic.
+* **Trade-offs & Consequences:** Duplicates a small `responseTracker` + `sanitizeMethod` helper inside both services' `internal/metrics` packages rather than introducing a premature shared Go module. Anomaly detectors must aggregate technical failures as `sum(http_requests_total{code=~"5.."}) + sum(http_request_panics_total{code!~"5.."})` so neither uncommitted panics nor post-`500` panics are double-counted.
+* **Revisit Trigger:** If ChaosPilot introduces a shared Go observability package (`pkg/`) across 3+ Go services or moves to OpenTelemetry HTTP middleware.

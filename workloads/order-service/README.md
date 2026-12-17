@@ -29,9 +29,10 @@ All responses use `Content-Type: application/json; charset=utf-8` and echo a val
 
 | Metric | Type | Labels | Description |
 | :--- | :--- | :--- | :--- |
-| `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/orders` requests by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/orders"`, and HTTP status code. |
+| `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/orders` requests by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/orders"`, and status code (`201`, `400`, `402`, `405`, `413`, `502`, `504`, synthetic `499` on no-response caller disconnect, or synthetic `500` on uncommitted panic). |
 | `http_request_duration_seconds` | `HistogramVec` | `method`, `route` | `/orders` latency in seconds (`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10`). |
 | `http_requests_in_flight` | `Gauge` | *(none)* | Active `/orders` requests currently being processed. |
+| `http_request_panics_total` | `CounterVec` | `method`, `route`, `code`, `committed` | Total panicking `/orders` requests (`code` matches `http_requests_total`, `committed="true"` or `"false"`). |
 
 ### Outbound Dependency Metrics
 
@@ -57,8 +58,9 @@ Each completed `ProcessPayment` call records **exactly one** terminal outcome in
 
 * `/healthz`, `/readyz`, `/metrics`, `/`, and unmatched `404` routes are excluded from business metrics.
 * Invalid incoming order requests rejected before calling `PaymentClient` (`400` / `413` / `405`) increment inbound HTTP metrics only and do **not** increment outbound dependency metrics.
-* Raw URLs, error strings, request IDs, order IDs, customer IDs, and payment IDs are never used as labels.
-* **No-write caller cancellation on inbound `promhttp`:** When a caller disconnects mid-request, `order-service` stops without writing a response body (`status: 499` in structured logs) and records outbound `outcome="canceled"`; however, `promhttp.InstrumentHandlerCounter` defaults `code="200"` if an inner handler returns without calling `WriteHeader`.
+* Raw URLs, error strings, panic payloads, request IDs, order IDs, customer IDs, and payment IDs are never used as labels.
+* **Synthetic `499` telemetry classification on caller disconnect:** When a caller disconnects before a response is committed (`r.Context().Err() == context.Canceled` and no headers written), `order-service` stops without writing an HTTP response, logs `status: 499, canceled: true`, records outbound `outcome="canceled"`, and records inbound `http_requests_total{code="499"}` alongside one latency observation. `499` is strictly a synthetic telemetry classification (not a transmitted HTTP status). Committed responses always preserve their actual HTTP status even if the context is canceled afterward.
+* **Panic instrumentation & non-double-counting:** Panics are never swallowed (`net/http.Server` panic behavior is preserved). `responseTracker` tracks `1xx` pass-through, implicit `200` on `Write` or `Flush`/`FlushError`, and `Unwrap`. `http_requests_in_flight` returns to `0`, latency is recorded once, and `http_request_panics_total` increments with the same classified `code` as `http_requests_total` (`code="500", committed="false"` before commit; committed `code`, `committed="true"` after commit). Future anomaly detection should compute server failures as `sum(http_requests_total{code=~"5.."}) + sum(http_request_panics_total{code!~"5.."})` so panics after HTTP `500` and uncommitted panics are never double-counted. Outbound `PaymentClient.ProcessPayment` panics decrement `dependency_requests_in_flight` via `defer` with an empty outcome so no false `success` outcome is emitted.
 * **Mid-body connection drops:** If Payment Service sends HTTP `200` headers and resets the TCP stream mid-body, `io.ReadAll` returns an I/O error before JSON decoding and is classified as `transport_error` rather than `invalid_response`.
 * **No runtime/process collectors:** Custom per-server registries exclude default `go_*` and `process_*` collectors.
 

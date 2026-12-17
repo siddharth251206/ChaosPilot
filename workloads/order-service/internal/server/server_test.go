@@ -1227,3 +1227,167 @@ func TestOrderMetricsRegistryIsolationAndConcurrency(t *testing.T) {
 		t.Fatalf("srv2 registry should be isolated and empty, got %+v", fam.GetMetric())
 	}
 }
+
+func TestOrderServerCancellationAndPanicMetrics(t *testing.T) {
+	t.Parallel()
+
+	t.Run("caller cancellation before response commitment records 499 and canceled without 200", func(t *testing.T) {
+		t.Parallel()
+
+		started := make(chan struct{})
+		release := make(chan struct{})
+		paymentTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}))
+		defer paymentTS.Close()
+		defer close(release)
+
+		m := metrics.New()
+		pc, err := client.NewPaymentClientWithMetrics(paymentTS.URL, 2*time.Second, m)
+		if err != nil {
+			t.Fatalf("new client: %v", err)
+		}
+		defer pc.CloseIdleConnections()
+
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
+		srv, err := New(Options{
+			ListenAddr:     "127.0.0.1:0",
+			PaymentTimeout: 2 * time.Second,
+			PaymentClient:  pc,
+			Metrics:        m,
+			Logger:         logger,
+		})
+		if err != nil {
+			t.Fatalf("new server: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		req := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"customer_id":"c1","item_id":"i1","quantity":1,"amount_cents":500,"currency":"USD"}`)).WithContext(ctx)
+		rec := httptest.NewRecorder()
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			srv.Handler().ServeHTTP(rec, req)
+		}()
+
+		<-started
+		cancel()
+		<-done
+
+		if rec.Body.Len() != 0 {
+			t.Fatalf("expected no response body written on caller disconnect, got %q", rec.Body.String())
+		}
+
+		fams := scrapeOrderMetrics(t, srv)
+		if m499 := findServerMetric(fams["http_requests_total"], map[string]string{"method": "post", "route": "/orders", "code": "499"}); m499 == nil || m499.GetCounter().GetValue() != 1 {
+			t.Fatalf("expected inbound code=499 count 1, got %+v", fams["http_requests_total"])
+		}
+		if m200 := findServerMetric(fams["http_requests_total"], map[string]string{"method": "post", "route": "/orders", "code": "200"}); m200 != nil {
+			t.Fatalf("expected no inbound code=200 on caller disconnect, got %+v", m200)
+		}
+		if mOut := findServerMetric(fams["dependency_requests_total"], map[string]string{"dependency": "payment-service", "operation": "create_payment", "outcome": "canceled"}); mOut == nil || mOut.GetCounter().GetValue() != 1 {
+			t.Fatalf("expected outbound outcome=canceled count 1, got %+v", fams["dependency_requests_total"])
+		}
+		if mDur := findServerMetric(fams["http_request_duration_seconds"], map[string]string{"method": "post", "route": "/orders"}); mDur == nil || mDur.GetHistogram().GetSampleCount() != 1 {
+			t.Fatalf("expected 1 inbound duration sample, got %+v", mDur)
+		}
+		if g := fams["http_requests_in_flight"].GetMetric()[0].GetGauge().GetValue(); g != 0 {
+			t.Fatalf("http_requests_in_flight = %v, want 0", g)
+		}
+		if g := findServerMetric(fams["dependency_requests_in_flight"], map[string]string{"dependency": "payment-service", "operation": "create_payment"}); g == nil || g.GetGauge().GetValue() != 0 {
+			t.Fatalf("dependency_requests_in_flight = %+v, want 0", g)
+		}
+	})
+
+	t.Run("caller cancellation after response commitment preserves 201", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		proc := &stubPaymentProcessor{
+			fn: func(_ context.Context, req client.PaymentRequest, _ string) (client.PaymentResult, error) {
+				return client.PaymentResult{
+					PaymentID:   "pay-after-cancel",
+					OrderID:     req.OrderID,
+					AmountCents: req.AmountCents,
+					Currency:    req.Currency,
+					Status:      "approved",
+				}, nil
+			},
+		}
+		srv := newTestServer(t, proc)
+
+		req := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"customer_id":"c1","item_id":"i1","quantity":1,"amount_cents":500,"currency":"USD"}`)).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		cancel()
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status = %d, want 201", rec.Code)
+		}
+
+		// Second request with a writer that cancels ctx right after WriteHeader(201).
+		ctx2, cancel2 := context.WithCancel(context.Background())
+		req2 := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"customer_id":"c2","item_id":"i1","quantity":1,"amount_cents":500,"currency":"USD"}`)).WithContext(ctx2)
+		rec2 := &cancelingRecorder{ResponseRecorder: httptest.NewRecorder(), cancel: cancel2}
+		srv.Handler().ServeHTTP(rec2, req2)
+
+		fams := scrapeOrderMetrics(t, srv)
+		if m201 := findServerMetric(fams["http_requests_total"], map[string]string{"method": "post", "route": "/orders", "code": "201"}); m201 == nil || m201.GetCounter().GetValue() != 2 {
+			t.Fatalf("expected code=201 count 2, got %+v", fams["http_requests_total"])
+		}
+		if m499 := findServerMetric(fams["http_requests_total"], map[string]string{"method": "post", "route": "/orders", "code": "499"}); m499 != nil {
+			t.Fatalf("committed response must not be classified as 499, got %+v", m499)
+		}
+	})
+
+	t.Run("panic during order request propagates and records synthetic 500 and panics_total", func(t *testing.T) {
+		t.Parallel()
+
+		proc := &stubPaymentProcessor{
+			fn: func(_ context.Context, _ client.PaymentRequest, _ string) (client.PaymentResult, error) {
+				panic("order-dependency-panic")
+			},
+		}
+		srv := newTestServer(t, proc)
+
+		req := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"customer_id":"c1","item_id":"i1","quantity":1,"amount_cents":500,"currency":"USD"}`))
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+		}()
+		if recovered != "order-dependency-panic" {
+			t.Fatalf("expected panic propagation, got %v", recovered)
+		}
+
+		fams := scrapeOrderMetrics(t, srv)
+		if m500 := findServerMetric(fams["http_requests_total"], map[string]string{"method": "post", "route": "/orders", "code": "500"}); m500 == nil || m500.GetCounter().GetValue() != 1 {
+			t.Fatalf("expected code=500 count 1, got %+v", fams["http_requests_total"])
+		}
+		if mPanic := findServerMetric(fams["http_request_panics_total"], map[string]string{"method": "post", "route": "/orders", "code": "500", "committed": "false"}); mPanic == nil || mPanic.GetCounter().GetValue() != 1 {
+			t.Fatalf("expected panics_total{code=500,committed=false}=1, got %+v", fams["http_request_panics_total"])
+		}
+		if mDur := findServerMetric(fams["http_request_duration_seconds"], map[string]string{"method": "post", "route": "/orders"}); mDur == nil || mDur.GetHistogram().GetSampleCount() != 1 {
+			t.Fatalf("expected 1 duration observation, got %+v", mDur)
+		}
+		if g := fams["http_requests_in_flight"].GetMetric()[0].GetGauge().GetValue(); g != 0 {
+			t.Fatalf("http_requests_in_flight = %v, want 0", g)
+		}
+	})
+}
+
+type cancelingRecorder struct {
+	*httptest.ResponseRecorder
+	cancel context.CancelFunc
+}
+
+func (c *cancelingRecorder) WriteHeader(code int) {
+	c.ResponseRecorder.WriteHeader(code)
+	c.cancel()
+}

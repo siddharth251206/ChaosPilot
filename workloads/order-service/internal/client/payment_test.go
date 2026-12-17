@@ -786,3 +786,44 @@ func TestProcessPaymentInFlightAndConcurrencyMetrics(t *testing.T) {
 		t.Fatalf("expected final in-flight=0, got %+v", g)
 	}
 }
+
+func TestProcessPaymentPanicDoesNotEmitSuccessOutcome(t *testing.T) {
+	t.Parallel()
+
+	m := metrics.New()
+	pc, err := NewPaymentClientWithMetrics("http://127.0.0.1:8082", 2*time.Second, m)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	pc.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		panic("transport-panic")
+	})
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		_, _ = pc.ProcessPayment(context.Background(), PaymentRequest{
+			OrderID:     "ord-panic",
+			AmountCents: 100,
+			Currency:    "USD",
+		}, "req-panic")
+	}()
+
+	if recovered != "transport-panic" {
+		t.Fatalf("expected panic propagation, got %v", recovered)
+	}
+
+	fams := scrapeClientMetrics(t, m)
+	if fam := fams["dependency_requests_total"]; fam != nil && len(fam.GetMetric()) != 0 {
+		t.Fatalf("panicked dependency call must not emit false success or outcome counter, got %+v", fam.GetMetric())
+	}
+	if fam := fams["dependency_request_duration_seconds"]; fam != nil && len(fam.GetMetric()) != 0 {
+		t.Fatalf("panicked dependency call must not emit completed duration sample, got %+v", fam.GetMetric())
+	}
+	if g := findMetric(fams["dependency_requests_in_flight"], map[string]string{
+		"dependency": dependencyName,
+		"operation":  operationCreatePayment,
+	}); g == nil || g.GetGauge().GetValue() != 0 {
+		t.Fatalf("expected in-flight=0 after panic, got %+v", g)
+	}
+}

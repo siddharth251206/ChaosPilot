@@ -75,3 +75,17 @@ Every closed-loop chaos test and incident run should measure and record:
 * Run targeted unit tests during development and full affected suites before marking any task complete.
 * Never report "tests passed" without running them after the final edit and citing the exact command and observed pass/fail/skip counts.
 * If integration or Docker-based chaos tests cannot run (e.g., Docker daemon offline), explicitly mark them as **not executed** rather than inferring success from unit tests.
+
+---
+
+## 6. Recorded Live Verification Observations
+
+The following live Docker Compose verification results were recorded from prior manual runs against `deploy/compose.yaml`:
+
+* **Experiment 003 — Payment Service (Live Compose Run):**
+  * *Observed results:* 100 `/payments` requests recorded (80 HTTP `200`, 15 HTTP `402`, 5 HTTP `400`), 100 `http_request_duration_seconds` histogram observations, and `0` remaining `http_requests_in_flight`.
+* **Experiment 004 — Dependency Failure and Recovery (Live Compose Run):**
+  * *Observed results:* 50 inbound `/orders` requests (30 HTTP `201`, 5 HTTP `400`, 5 HTTP `402`, 10 HTTP `504`), 45 outbound `create_payment` dependency operations (30 `success`, 5 `declined`, 10 `timeout`), `0` remaining inbound/outbound in-flight requests, and all 10 post-recovery requests succeeded.
+  * *Observed aggregate latencies:* `20.062917591s` total order duration and `20.050921198s` total dependency duration; Payment Service counters reset after its process restarted.
+
+*(Note: The `http_request_panics_total{code,committed}` panic regression cases and synthetic `code="499"` no-response caller cancellation paths are verified by deterministic Go unit and `-race` integration tests; they were not injected as live Compose faults.)*
