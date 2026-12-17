@@ -87,5 +87,8 @@ The following live Docker Compose verification results were recorded from prior 
 * **Experiment 004 — Dependency Failure and Recovery (Live Compose Run):**
   * *Observed results:* 50 inbound `/orders` requests (30 HTTP `201`, 5 HTTP `400`, 5 HTTP `402`, 10 HTTP `504`), 45 outbound `create_payment` dependency operations (30 `success`, 5 `declined`, 10 `timeout`), `0` remaining inbound/outbound in-flight requests, and all 10 post-recovery requests succeeded.
   * *Observed aggregate latencies:* `20.062917591s` total order duration and `20.050921198s` total dependency duration; Payment Service counters reset after its process restarted.
+* **Phase 4 — Prometheus Deployment & Live Scrape Verification (`prom/prometheus:v3.17.0`):**
+  * *Validated configs:* `docker compose -f deploy/compose.yaml config -q` passed; `promtool check config /etc/prometheus/prometheus.yml` passed (`SUCCESS`).
+  * *Observed live Compose state:* `chaospilot-prometheus-1` reached `/-/ready`, both targets (`order-service:8081` and `payment-service:8082`) reported `health="up"` (`up == 1`), and all 12 PromQL queries in [deploy/README.md](deploy/README.md) evaluated cleanly against live scraped samples (including `0.5` business decline rate and `0` `5xx`/technical failure/timeout rates during mixed `201`/`402` traffic).
 
 *(Note: The `http_request_panics_total{code,committed}` panic regression cases and synthetic `code="499"` no-response caller cancellation paths are verified by deterministic Go unit and `-race` integration tests; they were not injected as live Compose faults.)*

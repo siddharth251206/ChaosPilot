@@ -157,3 +157,23 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Omit `code` from `http_request_panics_total` and add `committed="true"` panics to `5xx`:* Double-counts requests that commit HTTP `500` and subsequently panic.
 * **Trade-offs & Consequences:** Duplicates a small `responseTracker` + `sanitizeMethod` helper inside both services' `internal/metrics` packages rather than introducing a premature shared Go module. Anomaly detectors must aggregate technical failures as `sum(http_requests_total{code=~"5.."}) + sum(http_request_panics_total{code!~"5.."})` so neither uncommitted panics nor post-`500` panics are double-counted.
 * **Revisit Trigger:** If ChaosPilot introduces a shared Go observability package (`pkg/`) across 3+ Go services or moves to OpenTelemetry HTTP middleware.
+
+---
+
+## ADR-011: Local Prometheus Deployment, Scrape Strategy, and Retention
+
+* **Status:** Accepted
+* **Date:** 2026-12-17
+* **Context:** ChaosPilot's local Docker Compose stack (`deploy/compose.yaml`) exposes Prometheus `/metrics` endpoints on `order-service:8081` and `payment-service:8082`, and needs a central time-series scraper so Milestone 2 telemetry collection, PromQL queries, and fault-injection experiments can be verified end-to-end.
+* **Decision:**
+  * Add a `prometheus` service in `deploy/compose.yaml` using the explicitly pinned official image `prom/prometheus:v3.17.0`, bound to `127.0.0.1:9090:9090` on the existing Compose network (`chaospilot`).
+  * Mount `deploy/prometheus/prometheus.yml` read-only (`:ro`) and persist TSDB data in a named Docker volume (`prometheus-data`).
+  * Configure `scrape_interval: 5s` and `scrape_timeout: 3s` targeting `order-service:8081` and `payment-service:8082` on `/metrics` (excluding `chaospilot-api`, which is not instrumented yet).
+  * Configure local TSDB retention as `7d` (`--storage.tsdb.retention.time=7d`) and `1GB` (`--storage.tsdb.retention.size=1GB`), leaving `--web.enable-lifecycle` and `--web.enable-admin-api` disabled.
+  * Omit `depends_on` between `prometheus` and workload healthchecks so monitoring stays up while monitored workloads fail or restart.
+* **Alternatives Considered:**
+  * *Pin `prom/prometheus:latest`:* Simpler initially, but introduces non-reproducible upgrades across runs.
+  * *Wait for full LGTM stack (Grafana, Loki, Tempo, Alertmanager):* Premature for Milestone 1/2 verification and explicitly deferred by `ADR-004`.
+  * *Use `15s`–`30s` production scrape interval:* Lowers local storage churn, but slows interactive chaos-test feedback when observing short fault windows with `[1m]` rate queries.
+* **Trade-offs & Consequences:** The `5s` scrape interval and `7d`/`1GB` retention limits are **local MVP choices for short-lived chaos experiments, not production sizing recommendations** (production sizing depends on active series cardinality, scrape load, and retention SLOs).
+* **Revisit Trigger:** When adding `chaospilot-api` `/metrics` scraping, adding Go runtime collectors, or moving to multi-node/production deployments.
