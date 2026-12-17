@@ -1,0 +1,58 @@
+name: chaospilot
+
+services:
+  payment-service:
+    build:
+      context: ../workloads/payment-service
+      dockerfile: Dockerfile
+    image: chaospilot/payment-service:v2
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      CHAOSPILOT_LISTEN_ADDR: ":8082"
+      CHAOSPILOT_LOG_LEVEL: "info"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/readyz"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
+
+  order-service:
+    build:
+      context: ../workloads/order-service
+      dockerfile: Dockerfile
+    image: chaospilot/order-service:v1
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      CHAOSPILOT_LISTEN_ADDR: ":8081"
+      CHAOSPILOT_PAYMENT_BASE_URL: "http://payment-service:8082"
+      CHAOSPILOT_PAYMENT_TIMEOUT: "2s"
+      CHAOSPILOT_LOG_LEVEL: "info"
+    depends_on:
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/readyz"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
+
+  chaospilot-api:
+    build:
+      context: ../services/api
+      dockerfile: Dockerfile
+    image: chaospilot/api:v1
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      CHAOSPILOT_LISTEN_ADDR: ":8080"
+      CHAOSPILOT_LOG_LEVEL: "info"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 5s
