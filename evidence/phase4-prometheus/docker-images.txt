@@ -1,0 +1,10 @@
+REPOSITORY                   TAG        IMAGE ID       SIZE
+chaospilot/payment-service   v2         31ec90f96e23   26.3MB
+chaospilot/order-service     v1         2c8a60e42078   27.1MB
+chaospilot/api               v1         26c75e549fbf   22.6MB
+chaospilot/payment-service   v1         a0807d52c98c   1.44GB
+prom/prometheus              v3.17.0    a6f2ddb4d32d   401MB
+nginx                        alpine     15306c4d7466   103MB
+pgvector/pgvector            pg16       a36250871de0   621MB
+redis                        7-alpine   e7723ff73d96   57.8MB
+hello-world                  latest     1e4c05b897a7   25.9kB

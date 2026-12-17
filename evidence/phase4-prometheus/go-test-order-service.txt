@@ -1,0 +1,7 @@
+=== order-service go test -race -count=1 ./... ===
+?   	github.com/siddharth251206/ChaosPilot/workloads/order-service/cmd/order-service	[no test files]
+ok  	github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/client	1.082s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/config	1.017s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/logging	1.014s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/metrics	1.021s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/server	1.091s

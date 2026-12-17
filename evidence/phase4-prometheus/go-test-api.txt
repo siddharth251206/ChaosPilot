@@ -1,0 +1,5 @@
+=== services/api go test -race -count=1 ./... ===
+?   	github.com/siddharth251206/ChaosPilot/services/api/cmd/api	[no test files]
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/config	1.029s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/logging	1.014s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/server	1.072s

@@ -93,3 +93,17 @@ Whenever making or proposing a non-trivial technical choice (data model, API bou
 
 * **Windows + WSL2 Ubuntu transition:** The repository currently resides in a Windows OneDrive folder during documentation setup. Before application development begins, the project owner will relocate the working clone into the WSL2 Ubuntu filesystem. Agents must not hardcode Windows-specific paths or OneDrive paths into scripts, Compose files, or configs.
 * **Git hygiene:** Keep commits focused, never commit `.env`, `.venv/`, build binaries, or IDE-local scratch files. Preserve existing comments and documentation unrelated to the current change.
+
+---
+
+## 9. Engineering Evidence Maintenance Mandate
+
+1. **Mandatory incremental updates:** Whenever an implementation task introduces a significant architectural/engineering decision, resolves a notable technical problem, executes a benchmark, verifies a failure scenario, or produces measurable results, the agent must update [ENGINEERING_EVIDENCE.md](ENGINEERING_EVIDENCE.md) with the corresponding evidence, exact reproduction commands, and explicit verification status (`MEASURED`, `DERIVED`, `TARGET`, `ESTIMATED`, or `PENDING`).
+2. **Preserve historical measurements:** Never silently overwrite historical measurements or prior benchmark rows. Keep earlier observations intact and explicitly document why subsequent measurements differ (e.g., added dependencies, altered scrape window, or changed hardware/configuration).
+3. **Artifact preservation:** When raw, non-sensitive benchmark outputs, Prometheus query results, test reports, or fault-injection traces are captured, store them under `evidence/<experiment-id>/` without fabricating historical terminal outputs or committing secrets, credentials, `.env` values, or excessive container logs.
+4. **Required report section:** Every future implementation report must include an **Engineering Evidence Updates** section summarizing:
+   * New measurements (`MEASURED` / `DERIVED`).
+   * New engineering decisions recorded.
+   * Resolved technical problems and remaining limitations.
+   * Newly verified resume claims (and qualifications).
+   * Remaining unverified (`TARGET` / `PENDING`) claims.

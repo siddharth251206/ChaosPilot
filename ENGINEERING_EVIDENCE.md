@@ -1,0 +1,263 @@
+# ChaosPilot — Engineering Evidence & Benchmark Registry
+
+> [!IMPORTANT]
+> **Evidence Discipline:** Every claim in this document carries an explicit verification status. **Never** interpret a `TARGET`, `ESTIMATED`, or `PENDING` item as an implemented or measured achievement. Developer-supplied historical measurements executed prior to automated artifact capture are explicitly labeled as **developer-observed historical evidence**.
+
+---
+
+## Verification Status Legend
+
+| Status | Meaning |
+|---|---|
+| `MEASURED` | Directly observed through executed commands, tests, or live system measurements with stated scope. |
+| `DERIVED` | Mathematically calculated from documented `MEASURED` inputs using explicitly stated formulas. |
+| `ESTIMATED` | Approximate engineering figure with explicit assumptions; not directly measured end-to-end. |
+| `TARGET` | Planned future acceptance criterion or benchmark goal; **not yet achieved**. |
+| `PENDING` | Benchmark or verification not yet implemented or executed. |
+
+---
+
+## 1. Engineering History & Architecture Reconstruction
+
+ChaosPilot is being built incrementally in bounded milestones ([TASKS.md](TASKS.md)) separating deterministic Go control/workload systems from future probabilistic Python AI investigation ([ARCHITECTURE.md](ARCHITECTURE.md), `ADR-002`).
+
+| Phase / Commit | Milestone Focus | Key Artifacts & Decisions |
+|---|---|---|
+| `ea2c567`, `8c6227b` | Repository & engineering foundation | [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md), [TASKS.md](TASKS.md), [TESTING.md](TESTING.md) (`ADR-001`–`ADR-006`) |
+| `5e38b0e` | Milestone 1: Control-plane API skeleton | `services/api/` — standard-library HTTP server, `log/slog`, `GET`/`HEAD` `/healthz`, `/readyz`, `/`, JSON `404`/`405`, graceful shutdown ([services/api/README.md](services/api/README.md)) |
+| `67fffea` | Milestone 2 (Part 1): Simulated Payment Service | `workloads/payment-service/` — `POST /payments`, integer `amount_cents`, strict JSON decoding, 128-bit `crypto/rand` IDs, `X-Request-ID` propagation ([workloads/payment-service/README.md](workloads/payment-service/README.md)) |
+| `c8419db` | Milestone 2 (Part 2): Simulated Order Service | `workloads/order-service/` — `POST /orders`, reusable `http.Client`/`http.Transport` to Payment Service (`2s` timeout), 64 KiB body guards, strict upstream response validation, no blind retries ([workloads/order-service/README.md](workloads/order-service/README.md)) |
+| `0f63549`, `ab0627c` | Containerization & local Compose stack | Multi-stage Dockerfiles across services (`ADR-007`), non-root Alpine execution (`65534:65534`), [deploy/compose.yaml](deploy/compose.yaml) |
+| `403d71d` + uncommitted Phase 4 hardening | Observability & Prometheus deployment | Per-server Prometheus registries (`ADR-008`), outbound `PaymentClient` instrumentation (`ADR-009`), cancellation `499` & panic instrumentation (`ADR-010`), Prometheus `v3.17.0` deployment & 12 PromQL contracts (`ADR-011`, [deploy/README.md](deploy/README.md)) |
+
+### Key Engineering Capabilities Established
+
+1. **Architectural Boundaries (`ADR-001`–`ADR-004`):** Monorepo layout keeping Go control-plane (`services/api/`), Go simulated workloads (`workloads/`), deployment manifests (`deploy/`), and future Python AI agents (`agents/`, deferred) cleanly separated. Deferred infrastructure (Kafka, Temporal, Kubernetes, Redis, Loki, Grafana, Toxiproxy) has not been introduced prematurely.
+2. **Standard-Library Reliability Baseline:** Explicit server timeouts (`ReadTimeout`, `WriteTimeout`, `IdleTimeout`), signal-driven graceful shutdown (`SIGINT`/`SIGTERM`), immediate readiness flip (`/readyz` returns `503` during shutdown), active request draining, and `CloseIdleConnections()` cleanup on outbound pools.
+3. **Fail-Closed Upstream Client Design:** `Order Service` enforces a 64 KiB inbound and outbound body cap (rejecting oversized responses rather than silently truncating), disallows unknown JSON fields and trailing tokens, validates `payment_id`, `order_id`, `amount_cents`, `currency`, and status consistency, classifies caller disconnects separately from dependency timeouts, and reports `504` (`payment_outcome_unknown`) on payment timeout without retrying.
+4. **Traceability & Structured Telemetry:** 128-bit `crypto/rand` hex IDs (`payment_id`, `order_id`, generated `X-Request-ID`), validated request-ID propagation between services, and structured JSON `log/slog` access logs.
+5. **Cardinality-Safe Prometheus Instrumentation (`ADR-008`–`ADR-011`):**
+   - Per-server `prometheus.Registry` instances prevent duplicate global collector panics across parallel tests.
+   - Only bounded business routes (`/payments`, `/orders`) are recorded in HTTP business metrics; monitoring/admin paths (`/healthz`, `/readyz`, `/metrics`, `/`) and unmatched routes (`404`) are excluded.
+   - Inbound telemetry accurately classifies unacknowledged caller disconnects as synthetic code `499` without writing an artificial HTTP body, and uses a `defer` observer + `http_request_panics_total` (`method`, `route`, `code`, `committed`) so panicking requests are observed once and never double-counted with HTTP `5xx` metrics.
+   - Outbound `PaymentClient` telemetry records exactly one terminal outcome (`success`, `declined`, `timeout`, `transport_error`, `upstream_error`, `invalid_response`, `canceled`) per completed logical call, reliably decrementing in-flight gauges via `defer`.
+
+---
+
+## 2. Quantitative Evidence Registry
+
+| ID | Objective | Baseline | Improved / Observed | Delta / % Change | Status | Evidence / Artifact |
+|---|---|---|---|---|---|---|
+| `EV-001` | Reduce `payment-service` container image footprint | Single-stage `v1`: `1.44 GB` disk, `347 MB` content | Historical stdlib `v2`: `22.7 MB` disk, `6.78 MB` content; Current instrumented `v2`: `26.3 MB` disk | `-1.417 GB` (`~98.42%` disk), `-340.22 MB` (`~98.05%` content) vs historical `v2` | `MEASURED` (Developer-observed historical) / `DERIVED` + `MEASURED` (`v2` current) | `ADR-007`, commit `0f63549`, [docker-images.txt](evidence/phase4-prometheus/docker-images.txt) |
+| `EV-002` | Verify Payment Service Prometheus counter/histogram accuracy under mixed responses | Uninstrumented workload (0 metrics) | Exp 003 (`100` reqs): `80` `200`, `15` `402`, `5` `400`; `100` histogram obs; `0.015220766 s` total (`~0.1522 ms` avg); `0` in-flight; `0` `5xx` | `100/100` request/observation agreement (`100%`) | `MEASURED` (Developer-observed historical) / `DERIVED` | [TESTING.md](TESTING.md) §6 (Exp 003) |
+| `EV-003` | Verify Order Service inbound/outbound dependency & timeout instrumentation across outage/recovery | Uninstrumented dependency path | Exp 004 (`50` inbound / `45` outbound): `30` `201`, `5` `400`, `5` `402`, `10` `504`; `30` success, `5` declined, `10` timeout; `~99.94%` of inbound duration in dependency ops; `10/10` post-recovery success | Accurate fault attribution (`20%` HTTP `5xx`, `22.22%` dep timeout, `0` leaked in-flight) | `MEASURED` (Developer-observed historical) / `DERIVED` | [TESTING.md](TESTING.md) §6 (Exp 004) |
+| `EV-004` | Verify concurrency safety & determinism across all 3 Go modules | No baseline comparison | All 12 Go test packages across `services/api`, `payment-service`, `order-service` PASS under `go test -race -count=1 ./...` | `0` data races, `0` test failures | `MEASURED` | [go-test-api.txt](evidence/phase4-prometheus/go-test-api.txt), [go-test-payment-service.txt](evidence/phase4-prometheus/go-test-payment-service.txt), [go-test-order-service.txt](evidence/phase4-prometheus/go-test-order-service.txt) |
+| `EV-005` | Verify Prometheus Compose deployment & scrape discovery | Metrics exposed per-service only on `/metrics` | `prom/prometheus:v3.17.0` (`promtool` `SUCCESS`), both `order-service:8081` & `payment-service:8082` `health="up"` (`up == 1`), 12 PromQL contracts defined | `2/2` targets scraped (`5s` interval) | `MEASURED` | [promtool-check.txt](evidence/phase4-prometheus/promtool-check.txt), [prometheus-targets.json](evidence/phase4-prometheus/prometheus-targets.json), [promql-up.json](evidence/phase4-prometheus/promql-up.json) |
+
+### Detailed Registry Entries
+
+#### `EV-001` — Docker Image Size Optimization (`payment-service`)
+- **Engineering Objective:** Minimize container image footprint and remove build toolchains/shells/root privileges from runtime containers (`ADR-007`).
+- **Baseline Measurement (`payment-service:v1`, single-stage):**
+  - Reported Docker disk size: `1.44 GB` (`MEASURED`, developer-observed historical + confirmed present in local Docker image cache in [docker-images.txt](evidence/phase4-prometheus/docker-images.txt)).
+  - Reported content size: `347 MB` (`MEASURED`, developer-observed historical).
+- **Improved Measurement (`payment-service:v2`, historical multi-stage pre-Prometheus):**
+  - Reported Docker disk size: `22.7 MB` (`MEASURED`, developer-observed historical).
+  - Reported content size: `6.78 MB` (`MEASURED`, developer-observed historical).
+- **Derived Improvement (historical `v1` vs `v2`):**
+  - Approximately `98.42%` reduction in reported Docker disk size (`(1.44 GB - 22.7 MB) / 1.44 GB`, `DERIVED` from rounded inputs).
+  - Approximately `98.05%` reduction in reported content size (`(347 MB - 6.78 MB) / 347 MB`, `DERIVED` from rounded inputs).
+- **Subsequent Measurement (`payment-service:v2`, rebuilt with `prometheus/client_golang v1.25.0`):**
+  - Reported Docker `SIZE`: `26.3 MB` (`MEASURED` in [docker-images.txt](evidence/phase4-prometheus/docker-images.txt)). Note: Adding `client_golang` increased the compiled static binary compared to the earlier stdlib-only `22.7 MB` build; historical `22.7 MB` / `6.78 MB` figures are preserved alongside current sizes for siblings `chaospilot/api:v1` (`22.6 MB`) and `chaospilot/order-service:v1` (`27.1 MB`).
+- **Methodology & Environment:** Local Docker Desktop (`29.4.3`) on WSL2 Ubuntu (`linux/amd64`), comparing single-stage Go SDK image (`v1`) against multi-stage `golang` builder -> stripped static binary (`CGO_ENABLED=0`, `-ldflags="-s -w"`) on `alpine` runtime running as `65534:65534`.
+- **Reproduction Commands:**
+  - Inspect cached image sizes: `docker images --format "table {{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}"`
+  - Rebuild multi-stage stack: `docker compose -f deploy/compose.yaml build`
+- **Relevant Files & Commits:** `workloads/payment-service/Dockerfile`, `services/api/Dockerfile`, `workloads/order-service/Dockerfile`, `ADR-007`, commit `0f63549`.
+- **Limitations & Assumptions:**
+  - Do **not** conflate **Docker disk size** (local unpacked/snapshot storage accounting reported by `docker images`), **content size** (OCI image manifest/layer payload size), and **registry transfer size** (compressed network bytes pushed/pulled over TLS).
+  - Input figures (`1.44 GB`, `347 MB`, `22.7 MB`, `6.78 MB`) reflect Docker's rounded CLI display precision.
+
+#### `EV-002` — Experiment 003: Payment Service Metrics Accuracy
+- **Engineering Objective:** Verify bounded Prometheus counter, histogram, and in-flight gauge accuracy on `workloads/payment-service` under controlled mixed outcomes.
+- **Provenance:** **Developer-observed historical experiment** (not executed in the current agent session; recorded in [TESTING.md](TESTING.md) §6).
+- **Baseline:** Pre-instrumentation `payment-service` (`0` exposed metrics).
+- **Measured Results (`MEASURED`):**
+  - Sample size: `100` inbound requests (`POST /payments`).
+  - Status breakdown: `80` HTTP `200`, `15` HTTP `402` (business decline), `5` HTTP `400` (client validation error), `0` HTTP `5xx`.
+  - `http_request_duration_seconds_count`: `100` observations (`100/100` agreement with request count).
+  - Aggregate handler duration (`_sum`): `0.015220766 s`.
+  - Histogram distribution: All `100` observations completed within the `le="0.005"` (`5 ms`) bucket.
+  - Remaining `http_requests_in_flight`: `0`.
+- **Derived Result (`DERIVED`):**
+  - Derived average handler latency: `0.015220766 s / 100 ≈ 0.1522 ms`.
+- **Methodology & Environment:** Controlled local Docker Compose execution with simulated in-process payment validation (no external payment gateway or database).
+- **Relevant Files & Commits:** `workloads/payment-service/internal/metrics/metrics.go`, `workloads/payment-service/internal/server/`, `ADR-008`, commit `403d71d`.
+- **Limitations:** Controlled local functional verification using simulated payment logic, **not** a production throughput or tail-latency benchmark.
+
+#### `EV-003` — Experiment 004: Order Dependency Failure & Recovery
+- **Engineering Objective:** Verify inbound HTTP and outbound `PaymentClient` telemetry accuracy across normal calls, invalid inputs, simulated declines, dependency timeouts, and manual restart recovery.
+- **Provenance:** **Developer-observed historical experiment** (not executed in the current agent session; recorded in [TESTING.md](TESTING.md) §6).
+- **Measured Results (`MEASURED`):**
+  - Inbound Order Service (`50` total requests): `30` HTTP `201`, `5` HTTP `400`, `5` HTTP `402`, `10` HTTP `504`; `50` histogram observations; aggregate duration `20.062917591 s`.
+  - Outbound `PaymentClient` (`45` total dependency operations): `30` `outcome="success"`, `5` `outcome="declined"`, `10` `outcome="timeout"`; `45` histogram observations; aggregate dependency duration `20.050921198 s`; `35` ops completed within `10 ms` (`le="0.01"`), `10` ops completed in the `(2, 3]` second bucket; `0` remaining in-flight operations (inbound & outbound).
+  - Request filtering & restart behavior: `5` invalid orders (`400`) were rejected prior to invoking Payment Service (`50 - 45 = 5`). All `10` post-recovery orders succeeded (`201`). After Payment Service restarted, its process-local Prometheus counters reset to `0`, then recorded `10` successful requests with aggregate handler duration `0.002344816 s`.
+- **Derived Results (`DERIVED`):**
+  - Derived average inbound order latency: `20.062917591 s / 50 ≈ 401.26 ms`.
+  - Observed Order Service HTTP `5xx` rate: `10 / 50 = 20%`.
+  - Derived average outbound dependency latency: `20.050921198 s / 45 ≈ 445.58 ms`.
+  - Derived dependency timeout rate: `10 / 45 ≈ 22.22%`.
+  - Aggregate duration share in dependency calls: `20.050921198 / 20.062917591 ≈ 99.94%`.
+- **Configuration & Files:** `CHAOSPILOT_PAYMENT_TIMEOUT=2s`, `workloads/order-service/internal/client/payment.go`, `workloads/order-service/internal/metrics/metrics.go`, `ADR-009`.
+- **Limitations & Qualifications:**
+  - The exact network-level cause of the observed `10` timeouts was **not** independently captured at the packet/socket layer; only the `2s` dependency timeout outcome was observed.
+  - Service restoration was performed **manually** (restarting the service process), **not** via autonomous remediation.
+
+#### `EV-004` — Automated Go Race-Detector Verification
+- **Engineering Objective:** Verify correctness and data-race freedom across HTTP routing, validation, cancellation, panic instrumentation, and concurrent load tests.
+- **Measured Results (`MEASURED`):**
+  - `services/api` (`internal/config`, `internal/logging`, `internal/server`): all tests PASS with `-race -count=1`.
+  - `workloads/payment-service` (`internal/config`, `internal/logging`, `internal/metrics`, `internal/server`): all tests PASS with `-race -count=1`.
+  - `workloads/order-service` (`internal/client`, `internal/config`, `internal/logging`, `internal/metrics`, `internal/server`): all tests PASS with `-race -count=1`.
+- **Reproduction Commands:**
+  - `cd services/api && go vet ./... && go test -race -count=1 ./...`
+  - `cd workloads/payment-service && go vet ./... && go test -race -count=1 ./...`
+  - `cd workloads/order-service && go vet ./... && go test -race -count=1 ./...`
+- **Artifacts:** [go-test-api.txt](evidence/phase4-prometheus/go-test-api.txt), [go-test-payment-service.txt](evidence/phase4-prometheus/go-test-payment-service.txt), [go-test-order-service.txt](evidence/phase4-prometheus/go-test-order-service.txt).
+- **Limitations:** Unit/HTTP tests run in-process using `httptest` and synchronized test doubles rather than multi-container chaos fault injection.
+
+#### `EV-005` — Phase 4 Prometheus Deployment & Scrape Verification
+- **Engineering Objective:** Deploy pinned Prometheus (`prom/prometheus:v3.17.0`), validate YAML config, and verify live target scraping for both workloads (`ADR-011`).
+- **Measured Results (`MEASURED`):**
+  - `promtool check config /etc/prometheus/prometheus.yml` returned `SUCCESS`.
+  - `docker compose -f deploy/compose.yaml config -q` exited `0`.
+  - Live `/api/v1/targets` shows both `order-service:8081` (`lastScrapeDuration: ~1.69 ms`) and `payment-service:8082` (`lastScrapeDuration: ~1.32 ms`) with `health: "up"`, `5s` scrape interval, `3s` timeout.
+  - Live `/api/v1/query?query=up` returned value `"1"` for both jobs.
+- **Artifacts:** [promtool-check.txt](evidence/phase4-prometheus/promtool-check.txt), [prometheus-targets.json](evidence/phase4-prometheus/prometheus-targets.json), [promql-up.json](evidence/phase4-prometheus/promql-up.json).
+- **Limitations:** Local Compose MVP choice (`5s` scrape interval, `7d` / `1GB` retention); `chaospilot-api` is intentionally unscraped until Milestone 3 instrumentation.
+
+---
+
+## 3. Historical Measurement Context & Caveats
+
+All historical measurements supplied prior to Phase 4 (`EV-001` baseline/`v2` pre-Prometheus, `EV-002` Experiment 003, `EV-003` Experiment 004) are recorded verbatim in Section 2 and [TESTING.md](TESTING.md) §6 so historical context is never lost:
+
+1. **Docker Image Evolution (`EV-001`):** Historical `payment-service:v2` measured `22.7 MB` disk / `6.78 MB` content when built with Go stdlib only (`0f63549`). After adding `github.com/prometheus/client_golang v1.25.0`, the rebuilt local `payment-service:v2` image (`31ec90f96e23`) reports `26.3 MB` in `docker images`. Both numbers are preserved so the dependency footprint delta (`+3.6 MB` disk) remains transparent.
+2. **Simulated Workloads (`EV-002`, `EV-003`):** Both experiments exercised controlled local Docker Compose stacks with simulated in-memory validation and no persistent database, making them functional telemetry correctness proofs rather than capacity benchmarks.
+
+---
+
+## 4. Engineering Problem-Solving Log
+
+### Resolved Problems
+
+| # | Problem | Symptoms & Root Cause | Chosen Solution & Trade-offs | Regression Evidence / Ref |
+|---|---|---|---|---|
+| **P-01** | **Docker image size bloat (`1.44 GB`)** | Single-stage image shipped full Go toolchain, source, and Debian base (`347 MB` content). | Multi-stage build compiling stripped static binary (`CGO_ENABLED=0`, `-ldflags="-s -w"`) onto minimal Alpine non-root (`65534:65534`) runtime (`ADR-007`). Trade-off: minimal runtime has no compiler/debug tools. | `EV-001`, commit `0f63549` |
+| **P-02** | **Windows OneDrive vs WSL2 & Docker Desktop integration** | Slow cross-filesystem I/O and risk of Windows path leakage (`AGENTS.md` §8). | Relocated repo into native WSL2 ext4 (`/home/shset/projects/ChaosPilot`) using Docker Desktop WSL2 backend (`ADR-006`). No in-WSL Docker Engine duplicate installed. | `ADR-006`, [environment.txt](evidence/phase4-prometheus/environment.txt) |
+| **P-03** | **Prometheus duplicate-registration panics** | Using `prometheus.DefaultRegisterer` causes `AlreadyRegisteredError` panics when tests construct multiple server instances in parallel. | Per-server `prometheus.NewRegistry()` injected into `Server` and `PaymentClient` (`ADR-008`). Isolated metrics per server; global process collectors must be registered explicitly if needed later. | `metrics_test.go` (isolated registry tests), `ADR-008` |
+| **P-04** | **Health-check & 404 traffic distorting business metrics** | Polling `/healthz`, `/readyz`, `/metrics`, `/` or hitting arbitrary unknown paths pollutes business error/latency metrics or causes unbounded `route` label cardinality. | Explicit route allowlisting (`/payments`, `/orders` only); monitoring endpoints and unmatched routes are uninstrumented by business metrics (`ADR-008`). | `server_test.go` (monitoring exclusion tests) |
+| **P-05** | **Distinguishing business declines from technical failures** | HTTP `402 Payment Required` is a valid business outcome, not an outage; naive `4xx/5xx` error buckets or separate error counters conflate or duplicate it. | Preserve exact HTTP `code` on `http_requests_total` and `declined` vs `timeout`/`upstream_error`/`transport_error` on `dependency_requests_total` (`ADR-008`, `ADR-009`). | `EV-002`, `EV-003` |
+| **P-06** | **Caller cancellation counted as HTTP `200`** | When `Order Service` aborts cleanly on caller disconnect without writing an HTTP response (`ADR-010`), `promhttp.InstrumentHandlerCounter` defaults unset status to `"200"`. | Custom response tracker detects unacknowledged caller cancellation (`context.Canceled` before response commit) and records synthetic telemetry `code="499"` without sending an artificial response (`ADR-010`). Only post-commit vs pre-commit cancellations are distinguished; `499` is telemetry-only. | `workloads/order-service/internal/server/server_test.go` |
+| **P-07** | **Panicking handlers omitted from metrics** | `promhttp` wrappers execute metric increment/observe after `next.ServeHTTP` returns; panics bypass recording, dropping errors and skewing in-flight/latency accounting. | `defer`-based observation wrapper records `http_requests_total` (`code="500"` if uncommitted, else committed code), `http_request_duration_seconds`, and `http_request_panics_total`, then re-panics (`ADR-010`). | Both workload `server_test.go` panic tests |
+| **P-08** | **Double-counting HTTP `500` + panic & `Flush` commitment bugs** | Adding `http_requests_total{code=~"5.."}` + `http_request_panics_total{committed="true"}` double-counted requests that committed `500` then panicked; additionally `responseTracker` needed `Flush()` / `FlushError()` / `1xx` / implicit `200` handling. | Added `code` label to `http_request_panics_total` so PromQL queries sum `http_requests_total{code=~"5.."}` + `http_request_panics_total{code!~"5.."}`; fixed `responseTracker` `Flush`/`FlushError` commitment tracking and `Unwrap()`. | Phase 4 tests for `500` + panic & `200`/`201` + panic; `ADR-010` |
+| **P-09** | **Counter resets on process restart** | Observed in Exp 004 (`EV-003`): restarting `payment-service` resets monotonic Prometheus counters to `0`, making raw `increase()` or absolute counter comparisons misleading. | Documented PromQL `rate(...[1m])` contract (which compensates for counter resets across >= 2 scrapes) and explicitly caveat single-scrape gaps ([deploy/README.md](deploy/README.md), `ADR-011`). | `EV-003`, [deploy/README.md](deploy/README.md) |
+| **P-10** | **Early Go review defects (`HEAD`, `go vet`, test deadlock, strict JSON)** | Discovered across assignments 002, 005, 008: missing `HEAD` parity (`services/api`); `go vet` multi-value unpack issue in `payment-service/handlers.go`; 64-bit IDs -> 128-bit IDs; duplicate `X-Request-ID` acceptance; `order-service` test cleanup deadlock (`defer ts.Close()` running before `release` channel close); missing `DisallowUnknownFields`/`CheckRedirect` guards. | Fixed `HEAD` routing & `statusRecorder.Unwrap()`; upgraded IDs to 16 random bytes (`128` bits); rejected duplicate `X-Request-ID`; fixed LIFO cleanup order + channel sync; enforced `DisallowUnknownFields`, trailing-token check, 64 KiB+1 upstream size cap, and `CheckRedirect` rejection. | `EV-004` (`go vet` + `-race` pass across all modules) |
+
+### Outstanding Limitations (Unresolved / Deferred by Design)
+
+1. **No Persistent Idempotency or Payment Reconciliation:** Timed-out `POST /orders` requests return `504` (`payment_outcome_unknown`); downstream payment state cannot yet be reconciled because persistence is deferred (`TASKS.md`).
+2. **Ephemeral In-Process Counters:** Process restarts reset metrics to `0` (`EV-003`), causing brief blind spots in `rate()` until 2 post-restart scrapes (`>= 10s` at `5s` interval) arrive.
+3. **Uninstrumented Control Plane:** `services/api` does not yet expose `/metrics` and is intentionally excluded from `deploy/prometheus/prometheus.yml` (`ADR-011`).
+4. **No Automated Anomaly Detection or Fault Injection Proxy Yet:** Detection engine, Toxiproxy, and AI RCA agents belong to upcoming milestones ([TASKS.md](TASKS.md)).
+
+---
+
+## 5. Resume Claim Registry
+
+> [!CAUTION]
+> Only claims marked **Resume-Ready (`YES`)** may appear on a resume or portfolio, and **must include the stated qualifications**. Never inflate local simulated experiments into production or autonomous recovery claims.
+
+| Claim ID | Candidate Resume Bullet | Supporting IDs | Source Files | Status | Resume-Ready? | Required Qualifications / Limits |
+|---|---|---|---|---|---|---|
+| `RC-001` | Reduced Go microservice Docker image footprint by ~98% (`1.44 GB` to `22.7 MB` disk size; `26.3 MB` after adding Prometheus client) using multi-stage builds, stripped static binaries, and non-root Alpine containers. | `EV-001` | `workloads/*/Dockerfile`, `services/api/Dockerfile` | `MEASURED` / `DERIVED` | **YES** | Reflects local `docker images` disk size comparison on WSL2 (`v1` vs `v2`), not compressed registry transfer size. |
+| `RC-002` | Built two decoupled Go HTTP microservices (`Order` and `Payment`) communicating over context-aware JSON/HTTP with strict 64 KiB payload caps, 128-bit `X-Request-ID` correlation, graceful shutdown, and fail-closed timeout handling (`payment_outcome_unknown` without blind retries). | `EV-003`, `EV-004` | `workloads/payment-service/`, `workloads/order-service/` | `MEASURED` | **YES** | Simulated in-memory workload (no persistent database or distributed transaction reconciliation yet). |
+| `RC-003` | Implemented cardinality-bounded Prometheus HTTP and outbound dependency instrumentation with per-server registries, synthetic `499` caller-cancellation classification, and `defer`-based panic accounting that avoids double-counting HTTP `5xx` responses. | `EV-002`, `EV-003`, `EV-004`, `EV-005` | `workloads/*/internal/metrics/`, `workloads/*/internal/server/`, `deploy/prometheus/` | `MEASURED` | **YES** | Verified via `-race` unit/integration tests and local Docker Compose Prometheus `v3.17.0` scraping. |
+| `RC-004` | Built an autonomous anomaly-detection and policy-gated AI incident-remediation platform cutting MTTR across microservices. | — | — | `PENDING` | **NO** | **Do not claim.** Incident engine, Toxiproxy chaos pipeline, AI RCA agents, and recovery policy gate are unimplemented. |
+| `RC-005` | Scaled distributed payment processing to high-QPS production workloads with sub-millisecond p99 guarantees. | `EV-002` | — | `PENDING` / `TARGET` | **NO** | **Do not claim.** Exp 003 was a 100-request local simulation; no high-concurrency load benchmark exists yet. |
+
+---
+
+## 6. Technical Interview Knowledge Base
+
+### Component A: Control-Plane API Foundation (`services/api`)
+- **Problem Solved:** Provides the future entry point for incident ingestion, workload tracking, and policy-gated recovery orchestration with production-safe HTTP lifecycle hygiene.
+- **Internal Mechanics:** Standard-library `net/http` `ServeMux` with explicit `/healthz`, `/readyz`, `/`, method validation (`GET`/`HEAD` -> `405` JSON otherwise, unknown -> `404` JSON), `statusRecorder` middleware (preserving `http.Flusher`/status capture and structured `log/slog` access logs), atomic readiness flag, and signal-triggered `http.Server.Shutdown(ctx)`.
+- **Why Chosen & Alternatives Considered:** Chose Go stdlib over Gin/Echo/Fiber to eliminate framework magic and third-party churn in a small control-plane MVP.
+- **Failure Modes & Scalability Limits:** In-memory only (no DB persistence yet); `/readyz` checks process lifecycle state rather than external dependencies; uninstrumented for Prometheus until Milestone 3.
+- **Testing & Evidence:** Deterministic `httptest` + lifecycle tests under `go test -race -count=1 ./...` (`EV-004`).
+- **Production Changes:** Add PostgreSQL readiness/migrations, authentication/RBAC, OpenTelemetry/Prometheus metrics, and rate limiting.
+- **Interview Q&A:** *Why separate `/healthz` from `/readyz`?* Liveness answers "should the orchestrator restart this process?" (stays `200` while alive); readiness flips to `503` immediately on `SIGTERM` so load balancers stop routing new traffic before in-flight requests drain.
+
+### Component B: Simulated Distributed Workload & `PaymentClient` (`workloads/payment-service`, `workloads/order-service`)
+- **Problem Solved:** Gives ChaosPilot a realistic two-hop HTTP failure domain where latency, upstream rejections, connection resets, and caller disconnects can be observed and later injected via chaos experiments.
+- **Internal Mechanics:** `Order Service` validates JSON (`DisallowUnknownFields`, single object check, 64 KiB cap), generates a 16-byte `crypto/rand` `order_id` and `X-Request-ID`, and calls `PaymentClient.ProcessPayment` using a bounded `context.WithTimeout` (`2s` default) over a tuned `http.Transport`. Upstream responses are bounded at `64 KiB + 1` bytes and cross-checked (`order_id`, `amount_cents`, `currency`, `payment_id`, valid status) before returning `201`, `402`, `502`, or `504`.
+- **Why Chosen & Alternatives Considered:** Chose synchronous HTTP/JSON without automatic retries (`ADR-005` / Assignment 007) because retrying non-idempotent payment mutations on timeout risks duplicate charges (`payment_outcome_unknown` fails closed to `504`).
+- **Failure Modes & Scalability Limits:** Without an idempotency key store and reconciliation worker, timed-out requests leave upstream state unknown; caller disconnects stop processing cleanly without writing HTTP responses.
+- **Testing & Evidence:** Synchronized `httptest` servers with channels/barriers testing timeouts, caller cancellations, oversized payloads, invalid JSON, and race safety (`EV-004`, `EV-003`).
+- **Production Changes:** Durable idempotency keys in PostgreSQL, outbox/reconciliation polling, mTLS, and circuit breaking with explicit budget rules.
+- **Interview Q&A:** *Why return `504` (`payment_outcome_unknown`) instead of `402` or retrying on timeout?* A client timeout only means the response did not arrive before the deadline—`Payment Service` may have already committed or declined the charge. Without idempotency keys, retrying risks double billing and claiming failure misleads callers.
+
+### Component C: Prometheus Instrumentation & Telemetry Correctness (`internal/metrics`, `ADR-008`–`ADR-010`)
+- **Problem Solved:** Emits accurate, low-cardinality RED-style metrics across both services despite real-world HTTP edge cases (monitoring polls, caller disconnects, handler panics).
+- **Internal Mechanics:** Per-server `prometheus.NewRegistry()`. Inbound business routes wrap a `responseTracker` implementing `http.ResponseWriter`, `Unwrap()`, `Flush()`, and `FlushError()` to record the first committed status, plus a `defer` observer classifying uncommitted caller disconnects as `499` and panics via `http_request_panics_total{method,route,code,committed}` before re-panicking. Outbound calls wrap `PaymentClient` at the logical operation boundary to capture all 7 bounded outcomes (`success`, `declined`, `timeout`, `transport_error`, `upstream_error`, `invalid_response`, `canceled`).
+- **Why Chosen & Alternatives Considered:** Pure `promhttp.InstrumentHandler*` wrappers were supplemented/replaced at the `defer` boundary after discovering they emit `code="200"` on unacknowledged disconnects and drop panicking requests (`ADR-010`). Keeping `code` on `http_request_panics_total` cleanly solved `500`+panic double-counting without inventing complex per-request flags.
+- **Failure Modes & Scalability Limits:** Bounded histogram buckets (`0.005`..`10s`) induce quantile interpolation error; process restarts reset counters (`EV-003`).
+- **Testing & Evidence:** Unit tests covering pre/post-commit panics, `500`+panic, pre/post-commit cancellation, monitoring exclusion, and concurrency (`EV-004`, `EV-002`, `EV-003`).
+- **Production Changes:** Add Go runtime/process collectors selectively, SLO burn-rate recording rules, and OpenTelemetry trace exemplar links.
+- **Interview Q&A:** *How do you compute technical failure rate without double-counting a handler that commits HTTP `500` and then panics?* Sum `http_requests_total{code=~"5.."}` with `http_request_panics_total{code!~"5.."}`: if the handler already committed `500`, it is counted in `http_requests_total{code="500"}` and excluded from the `code!~"5.."` panic term; if it committed `200`/`201` (or panicked before committing, classified `500` on `http_requests_total`), each failed request is counted once.
+
+### Component D: Containerization & Local Prometheus Stack (`deploy/`)
+- **Problem Solved:** Provides reproducible, isolated single-host deployment and `5s`-resolution metric collection without premature Kubernetes or Grafana complexity (`ADR-004`, `ADR-011`).
+- **Internal Mechanics:** Multi-stage Alpine Dockerfiles (`65534:65534`), Compose project `chaospilot`, Prometheus `prom/prometheus:v3.17.0` bound to `127.0.0.1:9090`, read-only `prometheus.yml`, named volume `prometheus-data`, `7d`/`1GB` retention, and `depends_on` omitted for workload health so monitoring survives target crashes.
+- **Testing & Evidence:** `docker compose config -q`, `promtool check config`, and live `/api/v1/targets` + PromQL validation (`EV-005`).
+- **Production Changes:** Remote-write/HA Prometheus pairs, TLS/auth on metrics endpoints, alert routing, and external secret management.
+
+---
+
+## 7. Future Benchmark Registry
+
+No figures below are populated yet because the corresponding infrastructure (load generation, Toxiproxy, anomaly engine, policy gate, Python AI agents) is deferred to upcoming milestones ([TASKS.md](TASKS.md)).
+
+| Benchmark ID | Metric / Evaluation Area | Target Milestone | Status | Notes / Acceptance Gate |
+|---|---|---|---|---|
+| `BM-001` | Sustained Request Throughput (req/s) | Milestone 2/3 Load Baseline | `PENDING` | To be measured via reproducible HTTP load generator against Compose stack. |
+| `BM-002` | Latency Percentiles (`p50`, `p95`, `p99`) | Milestone 2/3 Load Baseline | `PENDING` | Requires histogram bucket calibration verification vs client-side measurements. |
+| `BM-003` | Container Resource Utilization (CPU / RSS Memory) | Milestone 2/3 Load Baseline | `PENDING` | Measured via `docker stats` / cgroup telemetry under steady & fault load. |
+| `BM-004` | Concurrent Workload Capacity (max sustainable RPS before SLO breach) | Milestone 2/3 Load Baseline | `PENDING` | Target: bounded error/latency SLO under stepped concurrency. |
+| `BM-005` | Fault Detection Latency & MTTD | Milestone 3 (Detection Engine) | `PENDING` | `TARGET` to be set per ADR once `5s` scrape vs detection window is finalized ([TESTING.md](TESTING.md)). |
+| `BM-006` | Mean Time to Investigate (`MTTI`) | Milestone 4 (AI Investigation) | `PENDING` | End-to-end bounded agent execution duration on incident fixtures. |
+| `BM-007` | Mean Time to Recover (`MTTR`) | Milestone 5 (Closed-Loop Recovery) | `PENDING` | Triggered only after autonomous recovery is implemented and verified. |
+| `BM-008` | Root Cause Identification Accuracy | Milestone 4 (AI Replay Evals) | `PENDING` | Evaluated offline against saved deterministic fault fixtures ([AGENTS.md](AGENTS.md) §5). |
+| `BM-009` | False-Positive & False-Negative Detection Rates | Milestone 3 (Detection Engine) | `PENDING` | Measured across baseline healthy runs + injected Toxiproxy faults. |
+| `BM-010` | Incident Deduplication Effectiveness | Milestone 3 (Incident State Machine) | `PENDING` | Verify sustained faults map to single active incident rather than alert storms. |
+| `BM-011` | Autonomous Recovery Success Rate | Milestone 5 (Closed-Loop Recovery) | `PENDING` | `TARGET`: post-recovery SLO verification passes across allowed fault scenarios. |
+| `BM-012` | Policy Enforcement Correctness & Prohibited Remediation Rejection Rate | Milestone 5 (Policy Gate) | `PENDING` | `TARGET`: `100%` fail-closed rejection on disallowed/unsafe/cooldown-violating actions (`ADR-003`). |
+| `BM-013` | AI Token Consumption & Investigation Cost | Milestone 4 (AI Investigation) | `PENDING` | Per-incident prompt/completion tokens & bounded tool-call step counts. |
+| `BM-014` | Post-Recovery SLO Verification | Milestone 5 (Closed-Loop Recovery) | `PENDING` | Automated post-action PromQL health window verification. |
+
+---
+
+## 8. Evidence Preservation Index
+
+Raw, reproducible verification artifacts are stored under `evidence/` organized by experiment or verification phase (zero secrets, credentials, `.env` files, or fabricated historical outputs):
+
+- [evidence/phase4-prometheus/](evidence/phase4-prometheus/README.md) — Current Phase 4 verification outputs:
+  - [environment.txt](evidence/phase4-prometheus/environment.txt)
+  - [go-test-api.txt](evidence/phase4-prometheus/go-test-api.txt)
+  - [go-test-payment-service.txt](evidence/phase4-prometheus/go-test-payment-service.txt)
+  - [go-test-order-service.txt](evidence/phase4-prometheus/go-test-order-service.txt)
+  - [docker-images.txt](evidence/phase4-prometheus/docker-images.txt)
+  - [promtool-check.txt](evidence/phase4-prometheus/promtool-check.txt)
+  - [prometheus-targets.json](evidence/phase4-prometheus/prometheus-targets.json)
+  - [promql-up.json](evidence/phase4-prometheus/promql-up.json)

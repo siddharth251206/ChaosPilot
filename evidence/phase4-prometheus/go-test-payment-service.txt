@@ -1,0 +1,6 @@
+=== payment-service go test -race -count=1 ./... ===
+?   	github.com/siddharth251206/ChaosPilot/workloads/payment-service/cmd/payment-service	[no test files]
+ok  	github.com/siddharth251206/ChaosPilot/workloads/payment-service/internal/config	1.014s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/payment-service/internal/logging	1.011s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/payment-service/internal/metrics	1.020s
+ok  	github.com/siddharth251206/ChaosPilot/workloads/payment-service/internal/server	1.080s
