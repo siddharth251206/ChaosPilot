@@ -12,8 +12,13 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -557,6 +562,14 @@ func TestHTTPErrors(t *testing.T) {
 			wantError:  "method_not_allowed",
 			wantAllow:  "POST",
 		},
+		{
+			name:       "POST /metrics returns 405",
+			method:     http.MethodPost,
+			target:     "/metrics",
+			wantStatus: http.StatusMethodNotAllowed,
+			wantError:  "method_not_allowed",
+			wantAllow:  "GET",
+		},
 	}
 
 	for _, tc := range tests {
@@ -824,5 +837,248 @@ func TestServeUnexpectedListenerErrorSetsNotReady(t *testing.T) {
 	}
 	if srv.IsReady() {
 		t.Fatal("expected IsReady() to be false after Serve exits with error")
+	}
+}
+
+func scrapeMetrics(t *testing.T, srv *Server) map[string]*dto.MetricFamily {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics status = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("GET /metrics Content-Type = %q, want text/plain...", ct)
+	}
+	if reqID := rec.Header().Get(requestIDHeader); !strings.HasPrefix(reqID, "req-") {
+		t.Fatalf("GET /metrics missing X-Request-ID header, got %q", reqID)
+	}
+
+	parser := expfmt.NewTextParser(model.UTF8Validation)
+	families, err := parser.TextToMetricFamilies(bytes.NewReader(rec.Body.Bytes()))
+	if err != nil {
+		t.Fatalf("parse /metrics output: %v\nbody:\n%s", err, rec.Body.String())
+	}
+	return families
+}
+
+func findMetricByLabels(fam *dto.MetricFamily, want map[string]string) *dto.Metric {
+	if fam == nil {
+		return nil
+	}
+	for _, m := range fam.GetMetric() {
+		if len(m.GetLabel()) != len(want) {
+			continue
+		}
+		matched := true
+		for _, lp := range m.GetLabel() {
+			if want[lp.GetName()] != lp.GetValue() {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return m
+		}
+	}
+	return nil
+}
+
+func TestMetricsEndpointAndBusinessInstrumentation(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestServer(t) // MaxPaymentCents = 10000
+
+	// Exercise monitoring and unknown endpoints first; they must not appear in business metrics.
+	for _, target := range []string{"/healthz", "/readyz", "/", "/unknown-route", "/metrics"} {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+	}
+
+	initial := scrapeMetrics(t, srv)
+	if fam := initial["http_requests_total"]; fam != nil && len(fam.GetMetric()) != 0 {
+		t.Fatalf("monitoring/unknown routes incremented business counter: %+v", fam.GetMetric())
+	}
+	if fam := initial["http_request_duration_seconds"]; fam != nil && len(fam.GetMetric()) != 0 {
+		t.Fatalf("monitoring/unknown routes recorded business duration: %+v", fam.GetMetric())
+	}
+
+	// Send approved (200x2), declined (402x1), malformed (400x1), oversized (413x1),
+	// unsupported GET (405x1), and custom method BREW (405x1 -> sanitized "unknown").
+	cases := []struct {
+		method string
+		body   string
+		want   int
+	}{
+		{method: http.MethodPost, body: `{"order_id":"ord-m1","amount_cents":2500,"currency":"USD"}`, want: http.StatusOK},
+		{method: http.MethodPost, body: `{"order_id":"ord-m2","amount_cents":5000,"currency":"EUR"}`, want: http.StatusOK},
+		{method: http.MethodPost, body: `{"order_id":"ord-m3","amount_cents":25000,"currency":"USD"}`, want: http.StatusPaymentRequired},
+		{method: http.MethodPost, body: `{"order_id":"ord-m4","amount_cents":-1,"currency":"USD"}`, want: http.StatusBadRequest},
+		{method: http.MethodPost, body: `{"order_id":"` + strings.Repeat("a", maxRequestBodyBytes+1024) + `","amount_cents":100,"currency":"USD"}`, want: http.StatusRequestEntityTooLarge},
+		{method: http.MethodGet, body: "", want: http.StatusMethodNotAllowed},
+		{method: "BREW", body: "", want: http.StatusMethodNotAllowed},
+	}
+
+	for _, tc := range cases {
+		var bodyReader io.Reader
+		if tc.body != "" {
+			bodyReader = strings.NewReader(tc.body)
+		}
+		req := httptest.NewRequest(tc.method, "/payments", bodyReader)
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("%s /payments status = %d, want %d (body: %s)", tc.method, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+
+	families := scrapeMetrics(t, srv)
+
+	reqFam := families["http_requests_total"]
+	if reqFam == nil {
+		t.Fatal("missing http_requests_total metric family")
+	}
+
+	wantCounts := []struct {
+		labels map[string]string
+		count  float64
+	}{
+		{labels: map[string]string{"method": "post", "route": "/payments", "code": "200"}, count: 2},
+		{labels: map[string]string{"method": "post", "route": "/payments", "code": "402"}, count: 1},
+		{labels: map[string]string{"method": "post", "route": "/payments", "code": "400"}, count: 1},
+		{labels: map[string]string{"method": "post", "route": "/payments", "code": "413"}, count: 1},
+		{labels: map[string]string{"method": "get", "route": "/payments", "code": "405"}, count: 1},
+		{labels: map[string]string{"method": "unknown", "route": "/payments", "code": "405"}, count: 1},
+	}
+	for _, want := range wantCounts {
+		m := findMetricByLabels(reqFam, want.labels)
+		if m == nil {
+			t.Fatalf("missing counter series for labels %v", want.labels)
+		}
+		if got := m.GetCounter().GetValue(); got != want.count {
+			t.Fatalf("counter %v = %v, want %v", want.labels, got, want.count)
+		}
+	}
+	if len(reqFam.GetMetric()) != len(wantCounts) {
+		t.Fatalf("unexpected counter series count = %d, want %d", len(reqFam.GetMetric()), len(wantCounts))
+	}
+
+	durFam := families["http_request_duration_seconds"]
+	if durFam == nil {
+		t.Fatal("missing http_request_duration_seconds metric family")
+	}
+	wantDurations := []struct {
+		labels map[string]string
+		count  uint64
+	}{
+		{labels: map[string]string{"method": "post", "route": "/payments"}, count: 5},
+		{labels: map[string]string{"method": "get", "route": "/payments"}, count: 1},
+		{labels: map[string]string{"method": "unknown", "route": "/payments"}, count: 1},
+	}
+	for _, want := range wantDurations {
+		m := findMetricByLabels(durFam, want.labels)
+		if m == nil {
+			t.Fatalf("missing histogram series for labels %v", want.labels)
+		}
+		if got := m.GetHistogram().GetSampleCount(); got != want.count {
+			t.Fatalf("histogram %v sample count = %d, want %d", want.labels, got, want.count)
+		}
+	}
+
+	inFlightFam := families["http_requests_in_flight"]
+	if inFlightFam == nil || len(inFlightFam.GetMetric()) != 1 {
+		t.Fatalf("expected single http_requests_in_flight gauge, got %+v", inFlightFam)
+	}
+	if got := inFlightFam.GetMetric()[0].GetGauge().GetValue(); got != 0 {
+		t.Fatalf("in-flight gauge after requests = %v, want 0", got)
+	}
+}
+
+func TestMetricsRegistryIsolationBetweenServers(t *testing.T) {
+	t.Parallel()
+
+	srv1 := newTestServer(t)
+	srv2 := newTestServer(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/payments", strings.NewReader(`{"order_id":"ord-iso","amount_cents":500,"currency":"USD"}`))
+	rec := httptest.NewRecorder()
+	srv1.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+
+	fam1 := scrapeMetrics(t, srv1)["http_requests_total"]
+	if m := findMetricByLabels(fam1, map[string]string{"method": "post", "route": "/payments", "code": "200"}); m == nil || m.GetCounter().GetValue() != 1 {
+		t.Fatalf("expected srv1 count 1, got %+v", fam1)
+	}
+
+	fam2 := scrapeMetrics(t, srv2)["http_requests_total"]
+	if fam2 != nil && len(fam2.GetMetric()) != 0 {
+		t.Fatalf("expected srv2 registry to be empty, got %+v", fam2.GetMetric())
+	}
+}
+
+func TestConcurrentPaymentMetrics(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestServer(t) // MaxPaymentCents = 10000
+
+	const perOutcome = 10
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(perOutcome * 2)
+
+	for i := 0; i < perOutcome; i++ {
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			body := `{"order_id":"ord-ok-` + strconv.Itoa(idx) + `","amount_cents":500,"currency":"USD"}`
+			req := httptest.NewRequest(http.MethodPost, "/payments", strings.NewReader(body))
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Errorf("expected 200, got %d", rec.Code)
+			}
+		}(i)
+
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			body := `{"order_id":"ord-dec-` + strconv.Itoa(idx) + `","amount_cents":20000,"currency":"USD"}`
+			req := httptest.NewRequest(http.MethodPost, "/payments", strings.NewReader(body))
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusPaymentRequired {
+				t.Errorf("expected 402, got %d", rec.Code)
+			}
+		}(i)
+	}
+
+	close(start)
+	wg.Wait()
+
+	families := scrapeMetrics(t, srv)
+	reqFam := families["http_requests_total"]
+	m200 := findMetricByLabels(reqFam, map[string]string{"method": "post", "route": "/payments", "code": "200"})
+	m402 := findMetricByLabels(reqFam, map[string]string{"method": "post", "route": "/payments", "code": "402"})
+	if m200 == nil || m200.GetCounter().GetValue() != perOutcome {
+		t.Fatalf("concurrent 200 count = %v, want %d", m200, perOutcome)
+	}
+	if m402 == nil || m402.GetCounter().GetValue() != perOutcome {
+		t.Fatalf("concurrent 402 count = %v, want %d", m402, perOutcome)
+	}
+
+	durFam := families["http_request_duration_seconds"]
+	mDur := findMetricByLabels(durFam, map[string]string{"method": "post", "route": "/payments"})
+	if mDur == nil || mDur.GetHistogram().GetSampleCount() != perOutcome*2 {
+		t.Fatalf("concurrent duration sample count = %v, want %d", mDur, perOutcome*2)
+	}
+
+	if got := families["http_requests_in_flight"].GetMetric()[0].GetGauge().GetValue(); got != 0 {
+		t.Fatalf("in-flight gauge after concurrency = %v, want 0", got)
 	}
 }

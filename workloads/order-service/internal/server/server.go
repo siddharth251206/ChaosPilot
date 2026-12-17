@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/client"
+	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/metrics"
 )
 
 const (
@@ -45,6 +46,7 @@ type Options struct {
 	PaymentTimeout  time.Duration
 	ShutdownTimeout time.Duration
 	PaymentClient   PaymentProcessor
+	Metrics         *metrics.Metrics
 	Logger          *slog.Logger
 }
 
@@ -53,6 +55,7 @@ type Server struct {
 	serviceName     string
 	version         string
 	paymentClient   PaymentProcessor
+	metrics         *metrics.Metrics
 	logger          *slog.Logger
 	shutdownTimeout time.Duration
 	ready           atomic.Bool
@@ -85,6 +88,10 @@ func New(opts Options) (*Server, error) {
 	if shutdownTimeout <= 0 {
 		shutdownTimeout = defaultShutdownTimeout
 	}
+	srvMetrics := opts.Metrics
+	if srvMetrics == nil {
+		srvMetrics = metrics.New()
+	}
 
 	writeTimeout := defaultWriteTimeout
 	if opts.PaymentTimeout > 0 {
@@ -98,6 +105,7 @@ func New(opts Options) (*Server, error) {
 		serviceName:     serviceName,
 		version:         version,
 		paymentClient:   opts.PaymentClient,
+		metrics:         srvMetrics,
 		logger:          opts.Logger,
 		shutdownTimeout: shutdownTimeout,
 	}
@@ -106,7 +114,8 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/healthz", s.allowMethods(s.handleHealthz, http.MethodGet, http.MethodHead))
 	mux.HandleFunc("/readyz", s.allowMethods(s.handleReadyz, http.MethodGet, http.MethodHead))
 	mux.HandleFunc("/{$}", s.allowMethods(s.handleInfo, http.MethodGet, http.MethodHead))
-	mux.HandleFunc("/orders", s.allowMethods(s.handleCreateOrder, http.MethodPost))
+	mux.HandleFunc("/metrics", s.allowMethods(s.metrics.Handler().ServeHTTP, http.MethodGet))
+	mux.Handle("/orders", s.metrics.Instrument("/orders", s.allowMethods(s.handleCreateOrder, http.MethodPost)))
 	mux.HandleFunc("/", s.handleNotFound)
 
 	s.handler = s.requestMiddleware(mux)

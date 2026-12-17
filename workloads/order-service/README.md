@@ -13,10 +13,54 @@ All responses use `Content-Type: application/json; charset=utf-8` and echo a val
 | `GET`, `HEAD` | `/healthz` | `200 OK` | Liveness check (`{"status":"alive"}`). |
 | `GET`, `HEAD` | `/readyz` | `200 OK`, `503 Service Unavailable` | Readiness check (`{"status":"ready"}` or `{"status":"not_ready"}`). |
 | `GET`, `HEAD` | `/` | `200 OK` | Service info (`service`, `version`, `status`). |
+| `GET` | `/metrics` | `200 OK` | Prometheus exposition of inbound HTTP and outbound dependency metrics. |
 | `POST` | `/orders` | `201`, `400`, `402`, `413`, `502`, `504` | Validates order payload, creates 128-bit `ord-...` ID, calls Payment Service, and returns order outcome. |
 
 * Unknown paths return `404 Not Found` (`{"error":"not_found","message":"..."}`).
 * Unsupported methods return `405 Method Not Allowed` with an `Allow` header and JSON error body.
+
+---
+
+## Prometheus Metrics
+
+`GET /metrics` exposes a per-server Prometheus registry combining inbound `/orders` HTTP metrics and outbound `PaymentClient` dependency metrics:
+
+### Inbound HTTP Metrics (`/orders` only)
+
+| Metric | Type | Labels | Description |
+| :--- | :--- | :--- | :--- |
+| `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/orders` requests by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/orders"`, and HTTP status code. |
+| `http_request_duration_seconds` | `HistogramVec` | `method`, `route` | `/orders` latency in seconds (`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10`). |
+| `http_requests_in_flight` | `Gauge` | *(none)* | Active `/orders` requests currently being processed. |
+
+### Outbound Dependency Metrics
+
+| Metric | Type | Labels | Description |
+| :--- | :--- | :--- | :--- |
+| `dependency_requests_total` | `CounterVec` | `dependency`, `operation`, `outcome` | Terminal outcomes for `dependency="payment-service"`, `operation="create_payment"`. |
+| `dependency_request_duration_seconds` | `HistogramVec` | `dependency`, `operation` | Full logical operation duration (request marshaling, HTTP round-trip, body read, JSON decode, contract validation) using the same buckets as inbound metrics. |
+| `dependency_requests_in_flight` | `GaugeVec` | `dependency`, `operation` | Active outbound `create_payment` operations currently in flight. |
+
+### Outcome Classification & Precedence
+
+Each completed `ProcessPayment` call records **exactly one** terminal outcome in strict precedence order:
+
+1. `canceled` — Incoming caller context canceled (`r.Context().Err() == context.Canceled`) before or during the dependency call.
+2. `timeout` — Outbound payment deadline or `net.Error` timeout (`DeadlineExceeded`) expired while caller remained connected.
+3. `transport_error` — Dial/DNS/TLS failure, connection refused, or stream read I/O failure prior to receiving a complete response.
+4. `invalid_response` — Response exceeded 64 KiB (`maxUpstreamBodyBytes`) or failed JSON decode / contract validation (on `200`/`402`).
+5. `upstream_error` — Unexpected HTTP status code from upstream (anything other than `200` or `402`).
+6. `declined` — Validated HTTP `402` response with `"status":"declined"`.
+7. `success` — Validated HTTP `200` response with `"status":"approved"`.
+
+### Instrumentation Boundaries & Known Limitations
+
+* `/healthz`, `/readyz`, `/metrics`, `/`, and unmatched `404` routes are excluded from business metrics.
+* Invalid incoming order requests rejected before calling `PaymentClient` (`400` / `413` / `405`) increment inbound HTTP metrics only and do **not** increment outbound dependency metrics.
+* Raw URLs, error strings, request IDs, order IDs, customer IDs, and payment IDs are never used as labels.
+* **No-write caller cancellation on inbound `promhttp`:** When a caller disconnects mid-request, `order-service` stops without writing a response body (`status: 499` in structured logs) and records outbound `outcome="canceled"`; however, `promhttp.InstrumentHandlerCounter` defaults `code="200"` if an inner handler returns without calling `WriteHeader`.
+* **Mid-body connection drops:** If Payment Service sends HTTP `200` headers and resets the TCP stream mid-body, `io.ReadAll` returns an I/O error before JSON decoding and is classified as `transport_error` rather than `invalid_response`.
+* **No runtime/process collectors:** Custom per-server registries exclude default `go_*` and `process_*` collectors.
 
 ---
 
@@ -85,4 +129,7 @@ curl -i -X POST http://localhost:8081/orders \
 
 # Health check
 curl -i http://localhost:8081/healthz
+
+# Prometheus metrics
+curl -i http://localhost:8081/metrics
 ```

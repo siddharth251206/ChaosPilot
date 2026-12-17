@@ -12,12 +12,25 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/metrics"
 )
 
 const (
 	maxUpstreamBodyBytes = 64 << 10 // 64 KiB
 	maxPaymentIDLength   = 128
 	requestIDHeader      = "X-Request-ID"
+
+	dependencyName         = "payment-service"
+	operationCreatePayment = "create_payment"
+
+	outcomeSuccess         = "success"
+	outcomeDeclined        = "declined"
+	outcomeTimeout         = "timeout"
+	outcomeTransportError  = "transport_error"
+	outcomeUpstreamError   = "upstream_error"
+	outcomeInvalidResponse = "invalid_response"
+	outcomeCanceled        = "canceled"
 )
 
 var (
@@ -52,10 +65,16 @@ type PaymentClient struct {
 	timeout    time.Duration
 	transport  *http.Transport
 	httpClient *http.Client
+	metrics    *metrics.Metrics
 }
 
-// NewPaymentClient constructs a reusable Payment Service HTTP client.
+// NewPaymentClient constructs a reusable Payment Service HTTP client without metrics.
 func NewPaymentClient(baseURL string, timeout time.Duration) (*PaymentClient, error) {
+	return NewPaymentClientWithMetrics(baseURL, timeout, nil)
+}
+
+// NewPaymentClientWithMetrics constructs a reusable Payment Service HTTP client wired to m.
+func NewPaymentClientWithMetrics(baseURL string, timeout time.Duration, m *metrics.Metrics) (*PaymentClient, error) {
 	trimmed := strings.TrimSpace(baseURL)
 	if trimmed == "" {
 		return nil, fmt.Errorf("payment base url must not be empty")
@@ -85,6 +104,7 @@ func NewPaymentClient(baseURL string, timeout time.Duration) (*PaymentClient, er
 		baseURL:   strings.TrimRight(u.String(), "/"),
 		timeout:   timeout,
 		transport: transport,
+		metrics:   m,
 		httpClient: &http.Client{
 			Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -106,12 +126,22 @@ func (c *PaymentClient) ProcessPayment(ctx context.Context, req PaymentRequest, 
 	if ctx == nil {
 		return PaymentResult{}, fmt.Errorf("request context must not be nil")
 	}
+
+	finish := c.metrics.TrackDependency(dependencyName, operationCreatePayment)
+	outcome := ""
+	defer func() {
+		finish(outcome)
+	}()
+
 	if err := ctx.Err(); err != nil {
-		return PaymentResult{}, classifyContextError(err)
+		typedErr, mappedOutcome := classifyContextError(err)
+		outcome = mappedOutcome
+		return PaymentResult{}, typedErr
 	}
 
 	payload, err := json.Marshal(req)
 	if err != nil {
+		outcome = outcomeInvalidResponse
 		return PaymentResult{}, fmt.Errorf("marshal payment request: %w", err)
 	}
 
@@ -120,6 +150,7 @@ func (c *PaymentClient) ProcessPayment(ctx context.Context, req PaymentRequest, 
 
 	httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, c.baseURL+"/payments", bytes.NewReader(payload))
 	if err != nil {
+		outcome = outcomeTransportError
 		return PaymentResult{}, fmt.Errorf("build payment http request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -130,31 +161,44 @@ func (c *PaymentClient) ProcessPayment(ctx context.Context, req PaymentRequest, 
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return PaymentResult{}, classifyTransportError(ctx, callCtx, err)
+		typedErr, mappedOutcome := classifyTransportError(ctx, callCtx, err)
+		outcome = mappedOutcome
+		return PaymentResult{}, typedErr
 	}
 	defer resp.Body.Close()
 
 	rawBody, err := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamBodyBytes+1))
 	if err != nil {
-		return PaymentResult{}, classifyTransportError(ctx, callCtx, err)
+		typedErr, mappedOutcome := classifyTransportError(ctx, callCtx, err)
+		outcome = mappedOutcome
+		return PaymentResult{}, typedErr
 	}
 	if len(rawBody) > maxUpstreamBodyBytes {
+		outcome = outcomeInvalidResponse
 		return PaymentResult{}, fmt.Errorf("%w: response body exceeded %d bytes", ErrPaymentUnavailable, maxUpstreamBodyBytes)
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPaymentRequired {
+		outcome = outcomeUpstreamError
 		return PaymentResult{}, fmt.Errorf("%w: unexpected status %d", ErrPaymentUnavailable, resp.StatusCode)
 	}
 
 	res, err := decodePaymentResult(rawBody)
 	if err != nil {
+		outcome = outcomeInvalidResponse
 		return PaymentResult{}, fmt.Errorf("%w: %v", ErrPaymentUnavailable, err)
 	}
 
 	if err := validatePaymentResult(req, res, resp.StatusCode); err != nil {
+		outcome = outcomeInvalidResponse
 		return PaymentResult{}, fmt.Errorf("%w: %v", ErrPaymentUnavailable, err)
 	}
 
+	if res.Status == "declined" {
+		outcome = outcomeDeclined
+	} else {
+		outcome = outcomeSuccess
+	}
 	return res, nil
 }
 
@@ -203,29 +247,29 @@ func validatePaymentResult(req PaymentRequest, res PaymentResult, statusCode int
 	return nil
 }
 
-func classifyContextError(err error) error {
+func classifyContextError(err error) (error, string) {
 	if errors.Is(err, context.Canceled) {
-		return fmt.Errorf("%w: %w", ErrCallerCanceled, err)
+		return fmt.Errorf("%w: %w", ErrCallerCanceled, err), outcomeCanceled
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w", ErrPaymentTimeout, err)
+		return fmt.Errorf("%w: %w", ErrPaymentTimeout, err), outcomeTimeout
 	}
-	return fmt.Errorf("%w: %w", ErrPaymentUnavailable, err)
+	return fmt.Errorf("%w: %w", ErrPaymentUnavailable, err), outcomeTransportError
 }
 
-func classifyTransportError(callerCtx, callCtx context.Context, err error) error {
+func classifyTransportError(callerCtx, callCtx context.Context, err error) (error, string) {
 	// Distinguish caller disconnect from upstream payment timeout.
 	if callerErr := callerCtx.Err(); callerErr != nil {
 		return classifyContextError(callerErr)
 	}
 	if errors.Is(callCtx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %w", ErrPaymentTimeout, err)
+		return fmt.Errorf("%w: %w", ErrPaymentTimeout, err), outcomeTimeout
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
-		return fmt.Errorf("%w: %w", ErrPaymentTimeout, err)
+		return fmt.Errorf("%w: %w", ErrPaymentTimeout, err), outcomeTimeout
 	}
-	return fmt.Errorf("%w: %w", ErrPaymentUnavailable, err)
+	return fmt.Errorf("%w: %w", ErrPaymentUnavailable, err), outcomeTransportError
 }
 
 func hasControlChars(s string) bool {

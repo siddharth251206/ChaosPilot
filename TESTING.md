@@ -35,6 +35,7 @@ Prefer stronger, closer-to-reality checks as changes move from local logic to cr
 ### 3.1 Sample Workload (`workloads/`)
 * Unit tests for request handling, fault-toggle behavior (if any), and metric emission.
 * Health/readiness contract checks (`/healthz`, `/readyz`, `/metrics`).
+* Outbound dependency client tests using `httptest` servers, controlled `http.RoundTripper` transports, and context cancellation to verify bounded outcome classification, histogram observation counts, in-flight gauge cleanup, and registry isolation.
 
 ### 3.2 Go Control Plane (`services/`)
 * **Anomaly Detector:** Table-driven tests covering baseline traffic (no false positives), single-spike hysteresis (no flapping), sustained error/latency breaches, and recovery/clearing edges.

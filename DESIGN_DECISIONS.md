@@ -101,3 +101,40 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   from 1.44 GB to 22.7 MB (98.42% reduction).
 - Verification: Health, readiness, payment approval,
   payment decline and non-root execution verified.
+
+---
+
+## ADR-008: Per-Server Prometheus Instrumentation with Bounded Route Labels
+
+* **Status:** Accepted
+* **Date:** 2026-12-17
+* **Context:** ChaosPilot's telemetry collector and anomaly detector (Milestone 2) require `/metrics` endpoints exposing request rates, status codes, latency histograms, and in-flight saturation from workload services (`ARCHITECTURE.md`, `TASKS.md`). Instrumenting HTTP handlers naively with raw URL paths or the global Prometheus `DefaultRegisterer` risks unbounded metric cardinality and duplicate-registration panics in parallel unit tests.
+* **Decision:**
+  * Implement an `internal/metrics` package per instrumented Go service backed by an isolated `prometheus.NewRegistry()` per `Server` instance.
+  * Use official `promhttp` middleware (`InstrumentHandlerInFlight`, `InstrumentHandlerDuration`, `InstrumentHandlerCounter`) wrapped around business routes (`/payments`) with fixed, curried `route` labels and `promhttp`'s method sanitization (`unknown` for non-standard methods).
+  * Expose `http_requests_total` (`method`, `route`, `code`), `http_request_duration_seconds` (`method`, `route`, buckets `0.005` through `10` seconds), and `http_requests_in_flight` on `GET /metrics`, excluding `/healthz`, `/readyz`, `/metrics`, `/`, and unmatched `404` paths from business metrics.
+  * Distinguish business declines (`402`) from client/server errors via the `code` label rather than adding redundant error counters.
+* **Alternatives Considered:**
+  * *Global `prometheus.DefaultRegisterer` + `promauto`:* Simpler wiring, but causes registration collisions across parallel `t.Parallel()` tests and mixes default Go runtime/process collectors with isolated business-metric tests.
+  * *Global router middleware recording `r.URL.Path`:* Captures all endpoints automatically, but exposes raw paths/404 scans to unbounded label cardinality and pollutes business SLIs with health-probe traffic.
+  * *Custom `http.ResponseWriter` metric wrapper:* Reimplements status/timing capture already tested in `promhttp` (including `Unwrap()` support for `http.ResponseController`).
+* **Trade-offs & Consequences:** Each new business route must explicitly wrap its handler with `metrics.Instrument(route, ...)` using a constant route template; non-business probes remain uninstrumented by design, and Go process/runtime collectors are omitted until needed.
+* **Revisit Trigger:** If ChaosPilot adds Go runtime resource anomaly rules (goroutine/heap saturation) or adopts OpenTelemetry metrics export across services.
+
+---
+
+## ADR-009: Outbound Dependency Instrumentation at the Payment Client Boundary
+
+* **Status:** Accepted
+* **Date:** 2026-12-17
+* **Context:** Order Service sits upstream of Payment Service across the fault-injection boundary (Toxiproxy in Milestone 1). Inbound `/orders` HTTP metrics alone cannot separate local validation errors (`400`/`413`) from downstream dependency failures, or distinguish upstream timeouts (`504`), transport errors, unexpected upstream HTTP statuses, contract mismatches, and explicit caller cancellations (`context.Canceled`).
+* **Decision:**
+  * Instrument `order-service/internal/client.PaymentClient.ProcessPayment` at the logical dependency-operation boundary (`dependency="payment-service"`, `operation="create_payment"`), sharing the same per-server `prometheus.NewRegistry()` as inbound HTTP metrics.
+  * Expose `dependency_requests_total` (`dependency`, `operation`, `outcome`), `dependency_request_duration_seconds` (`dependency`, `operation`, matching inbound histogram buckets), and `dependency_requests_in_flight` (`dependency`, `operation`).
+  * Map every completed operation to exactly one bounded `outcome` (`success`, `declined`, `timeout`, `transport_error`, `upstream_error`, `invalid_response`, `canceled`) using a `sync.Once` completion callback inside `defer` so in-flight gauges decrement even on panic and exactly one outcome + duration is recorded per normal return.
+  * Enforce strict precedence (`canceled` → `timeout` → `transport_error` → `invalid_response` [size/decode/validation] → `upstream_error` → `declined` / `success`) without altering external `ErrPaymentTimeout` / `ErrCallerCanceled` / `ErrPaymentUnavailable` error contracts or introducing retries.
+* **Alternatives Considered:**
+  * *Wrap `http.RoundTripper` via `promhttp.InstrumentRoundTripper*`:* Captures raw HTTP status codes and wire round-trips, but misses logical operation duration through bounded body reads and strict JSON/contract validation, and cannot classify semantic `invalid_response` failures or business `declined` vs. `success` outcomes cleanly.
+  * *Record dependency metrics inside HTTP handlers (`server/handlers.go`):* Cannot distinguish `transport_error`, `upstream_error`, and `invalid_response` without leaking internal HTTP failure taxonomy into `server` error contracts, and couples instrumentation to handler code rather than the client boundary.
+* **Trade-offs & Consequences:** Keeps `server` error handling (`502` vs. `504`) unchanged while giving Prometheus fine-grained failure taxonomy; requires passing the server's `*metrics.Metrics` instance to `NewPaymentClientWithMetrics` at startup. Callers invoking `NewPaymentClient` without metrics remain safe (nil-safe no-op tracking).
+* **Revisit Trigger:** If Order Service adds multiple downstream dependencies or adopts OpenTelemetry client tracing spans alongside Prometheus metrics.

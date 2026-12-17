@@ -13,10 +13,27 @@ All responses use `Content-Type: application/json; charset=utf-8` and echo a val
 | `GET`, `HEAD` | `/healthz` | `200 OK` | Liveness check (`{"status":"alive"}`). |
 | `GET`, `HEAD` | `/readyz` | `200 OK`, `503 Service Unavailable` | Readiness check (`{"status":"ready"}` or `{"status":"not_ready"}`). |
 | `GET`, `HEAD` | `/` | `200 OK` | Service info (`service`, `version`, `status`). |
+| `GET` | `/metrics` | `200 OK` | Prometheus text exposition of business request metrics. |
 | `POST` | `/payments` | `200 OK`, `400`, `402`, `413` | Validates payment payload and returns simulated `approved` or `declined` decision. |
 
 * Unknown paths return `404 Not Found` (`{"error":"not_found","message":"..."}`).
 * Unsupported methods return `405 Method Not Allowed` with an `Allow` header and JSON error body.
+
+---
+
+## Prometheus Metrics
+
+`GET /metrics` exposes a per-server Prometheus registry instrumenting only the `/payments` business route:
+
+| Metric | Type | Labels | Description |
+| :--- | :--- | :--- | :--- |
+| `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/payments` requests partitioned by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/payments"`, and HTTP status code (`200`, `400`, `402`, `405`, `413`). |
+| `http_request_duration_seconds` | `HistogramVec` | `method`, `route` | `/payments` request latency in seconds with buckets `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10`. |
+| `http_requests_in_flight` | `Gauge` | *(none)* | Current number of active `/payments` requests. |
+
+* **Cardinality & Label Hygiene:** `/healthz`, `/readyz`, `/metrics`, `/`, and unmatched routes (`404`) are excluded from business metrics. Request IDs, payment IDs, order IDs, and raw request paths are never used as labels.
+* **Business vs. Technical Outcomes:** `402 Payment Required` is recorded directly in `http_requests_total{code="402"}` as a normal business decline rather than a separate technical error counter.
+* **Panics & Incomplete Requests:** `promhttp.InstrumentHandlerInFlight` decrements `http_requests_in_flight` inside `defer`, so a panic still returns the gauge to zero. `InstrumentHandlerCounter` and `InstrumentHandlerDuration` record after `next.ServeHTTP` returns normally, so panicking handlers do not record misleading counts or latencies. If a handler exits without calling `WriteHeader`, `promhttp`'s response delegator defaults `code` to `200` (all Payment Service handlers explicitly write status codes).
 
 ---
 
@@ -66,4 +83,7 @@ curl -i -X POST http://localhost:8082/payments \
 
 # Health check
 curl -i http://localhost:8082/healthz
+
+# Prometheus metrics
+curl -i http://localhost:8082/metrics
 ```

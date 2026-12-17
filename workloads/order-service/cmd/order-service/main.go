@@ -11,6 +11,7 @@ import (
 	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/client"
 	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/config"
 	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/logging"
+	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/metrics"
 	"github.com/siddharth251206/ChaosPilot/workloads/order-service/internal/server"
 )
 
@@ -40,7 +41,9 @@ func run(ctx context.Context, logOut io.Writer) error {
 		return fmt.Errorf("initialize logger: %w", err)
 	}
 
-	paymentClient, err := client.NewPaymentClient(cfg.PaymentBaseURL, cfg.PaymentTimeout)
+	srvMetrics := metrics.New()
+
+	paymentClient, err := client.NewPaymentClientWithMetrics(cfg.PaymentBaseURL, cfg.PaymentTimeout, srvMetrics)
 	if err != nil {
 		return fmt.Errorf("initialize payment client: %w", err)
 	}
@@ -63,6 +66,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 		PaymentTimeout:  cfg.PaymentTimeout,
 		ShutdownTimeout: cfg.ShutdownTimeout,
 		PaymentClient:   paymentClient,
+		Metrics:         srvMetrics,
 		Logger:          logger,
 	})
 	if err != nil {
