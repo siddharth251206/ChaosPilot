@@ -214,3 +214,23 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *In-process fault toggles inside `payment-service`:* Pollutes workload business logic and cannot simulate TCP-level resets or socket stalls cleanly.
 * **Trade-offs & Consequences:** Native `-config` makes container startup deterministic and idempotent with zero duplicate proxies; however, because toxics are held in Toxiproxy's in-memory state, recreating the `toxiproxy` container resets any runtime toxics back to the clean `-config` baseline, while unrelated restarts of `order-service` or `prometheus` leave `toxiproxy` runtime toxics untouched. Additionally, the `/toxiproxy-cli list` healthcheck establishes Toxiproxy management API responsiveness, not end-to-end payment availability.
 * **Revisit Trigger:** When moving from single-host Docker Compose to Kubernetes/service-mesh fault injection (`ADR-004`).
+
+---
+
+## ADR-014: Repeatable Bash Fault-Injection and Closed-Loop Traffic Tooling
+
+* **Status:** Accepted
+* **Date:** 2026-12-18
+* **Context:** Experiments 007 and 008 required manual `curl` commands against Toxiproxy (`127.0.0.1:8474`) and ad-hoc load loops, creating risk of inconsistent toxic names, accidental stacking of incompatible faults, silent cleanup failures, or deleting unrelated toxics.
+* **Decision:**
+  * Implement lightweight, zero-extra-dependency Bash scripts under `scripts/` (`fault-status.sh`, `fault-inject.sh`, `fault-clear.sh`, `generate-traffic.sh`) using only `bash`, `curl`, and `jq` (all preinstalled in WSL2 Ubuntu).
+  * Scope script mutations strictly to a deterministic `chaospilot-` toxic name prefix (`chaospilot-latency` for both `latency` and `timeout` modes), refusing to stack `disconnect` with active `chaospilot-*` toxics and never deleting unrelated toxics.
+  * Implement `disconnect` by disabling the `payment-service` proxy (`enabled: false`) rather than `reset_peer` so `order-service` reliably encounters immediate TCP `connection refused` (`502` / `transport_error`) while `payment-service` stays directly scrapable (`up == 1`); `fault-clear.sh` defaults to removing `chaospilot-*` toxics **only** (never re-enabling a disabled proxy whose ownership cannot be proven) and requires explicit `--enable-proxy` (remove managed toxics + enable) or `--only-enable` (enable only), verifying final proxy state via `GET /proxies/{proxy}` and reporting partial failures explicitly.
+  * Keep `generate-traffic.sh` finite by default (`--count 20`), single-concurrency closed-loop, retry-free, with unique `X-Request-ID`s and clear separation of HTTP errors vs. `curl` transport errors.
+* **Alternatives Considered:**
+  * *Go CLI or Python tool:* Stronger typing, but introduces a build step or venv dependency for 4 small local developer test scripts.
+  * *`reset_peer` toxic for connection interruption:* Simulates mid-connection RST packets; deferred as an optional future mode while proxy disable gives clean, deterministic connection refusal.
+  * *Local ownership marker file for disabled proxies:* Tracks whether `fault-inject.sh disconnect` disabled the proxy, but adds fragile out-of-band state that goes stale if a container is recreated or toggled directly via Toxiproxy API; explicit `--enable-proxy` avoids extra state completely.
+  * *`toxiproxy-cli` wrapper:* Requires invoking Docker exec or installing the CLI on the host, whereas `curl` + `jq` directly calls the loopback API already bound in `deploy/compose.yaml`.
+* **Trade-offs & Consequences:** These scripts are **developer-controlled local test harnesses, not production remediation mechanisms**. `generate-traffic.sh` is single-concurrency closed-loop (not a capacity generator), and `shellcheck` is currently unavailable locally (verified via `bash -n` and mock-server integration suite `scripts/test-scripts.sh`).
+* **Revisit Trigger:** When adding automated multi-concurrency load testing or CI-driven fault orchestration across more than one dependency proxy.
