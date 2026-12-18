@@ -1,0 +1,7 @@
+HTTP/1.1 402 Payment Required
+Content-Length: 281
+Content-Type: application/json; charset=utf-8
+X-Request-Id: req-phase51-verify-402
+Date: Fri, 18 Dec 2026 18:16:50 GMT
+
+{"order_id":"ord-508e49c70a53df1957247daa03f80de4","payment_id":"pay-aa4053bfcad50b49df030338e347a966","customer_id":"cust-p51-2","item_id":"sku-2","quantity":1,"amount_cents":2500000,"currency":"USD","status":"payment_declined","reason":"amount exceeds single-transaction limit"}

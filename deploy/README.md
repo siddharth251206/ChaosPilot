@@ -7,7 +7,8 @@
 ## Compose Services (`deploy/compose.yaml`)
 
 * `payment-service` (`127.0.0.1:8082`) — Simulated payment workload exposing `/healthz`, `/readyz`, `/metrics`, and `POST /payments`.
-* `order-service` (`127.0.0.1:8081`) — Simulated order workload calling `payment-service:8082`, exposing `/healthz`, `/readyz`, `/metrics`, and `POST /orders`.
+* `toxiproxy` (`127.0.0.1:8474` management API, internal proxy `:8666`) — Pinned `ghcr.io/shopify/toxiproxy:2.12.0` initialized declaratively via [toxiproxy.json](file:///home/shset/projects/ChaosPilot/deploy/toxiproxy/toxiproxy.json) (`payment-service` proxy `0.0.0.0:8666 -> payment-service:8082`, zero active toxics on startup).
+* `order-service` (`127.0.0.1:8081`) — Simulated order workload calling `http://toxiproxy:8666` (`CHAOSPILOT_PAYMENT_TIMEOUT=2s`), exposing `/healthz`, `/readyz`, `/metrics`, and `POST /orders`.
 * `chaospilot-api` (`127.0.0.1:8080`) — Control-plane API foundation (not instrumented with `/metrics` yet; excluded from Prometheus scrape targets).
 * `prometheus` (`127.0.0.1:9090`, image `prom/prometheus:v3.17.0`) — Scrapes `order-service:8081` and `payment-service:8082` on `/metrics` every `5s` (`scrape_timeout: 3s`) with read-only [prometheus.yml](file:///home/shset/projects/ChaosPilot/deploy/prometheus/prometheus.yml), named TSDB volume `prometheus-data`, retention `7d` / `1GB`, and admin/lifecycle APIs disabled. Prometheus does **not** depend on workload health so monitoring remains available during service failures.
 

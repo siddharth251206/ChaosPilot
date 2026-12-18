@@ -1,0 +1,7 @@
+HTTP/1.1 201 Created
+Content-Length: 220
+Content-Type: application/json; charset=utf-8
+X-Request-Id: req-phase51-verify-201
+Date: Fri, 18 Dec 2026 18:16:50 GMT
+
+{"order_id":"ord-c9baf18d4c28bb17dd901b35d55be959","payment_id":"pay-7194d0131f23d5c87a75747bc15d9726","customer_id":"cust-p51-1","item_id":"sku-1","quantity":1,"amount_cents":2500,"currency":"USD","status":"confirmed"}

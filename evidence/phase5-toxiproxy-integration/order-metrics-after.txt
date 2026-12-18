@@ -1,0 +1,4 @@
+dependency_requests_total{dependency="payment-service",operation="create_payment",outcome="declined"} 2
+dependency_requests_total{dependency="payment-service",operation="create_payment",outcome="success"} 2
+http_requests_total{code="201",method="post",route="/orders"} 2
+http_requests_total{code="402",method="post",route="/orders"} 2

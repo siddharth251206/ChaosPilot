@@ -196,3 +196,21 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * **Schema mixing warning:** Historical (`12`-bucket) and revised (`19`-bucket) `_bucket` series **must not be mixed** in a single `histogram_quantile()` range query across the schema transition; Experiment 005 (`2b84bb9`) remains the preserved baseline for the original schema.
   * **Remaining limits:** Linear interpolation still applies within `(2.0, 2.1]` (for `40` synthetic `2.001 s` timeouts + `1` `1.2 ms` request, interpolated p95 is `2.094875 s` vs `2.94875 s` previously; live Experiment 006 measured `2.095 s` p95), the `1 ms` minimum boundary cannot distinguish individual sub-millisecond durations, and values above `10 s` remain capped at `10 s`.
 * **Revisit Trigger:** If ChaosPilot adopts Prometheus native histograms or OpenTelemetry exponential histograms across services.
+
+---
+
+## ADR-013: Toxiproxy Fault-Injection Proxy Integration and Declarative Initialization
+
+* **Status:** Accepted
+* **Date:** 2026-12-18
+* **Context:** ChaosPilot requires deterministic network fault injection (latency, timeouts, resets, bandwidth limits) between `order-service` and `payment-service` without embedding fault-injection toggles in workload application code (`ADR-005`).
+* **Decision:**
+  * Deploy `ghcr.io/shopify/toxiproxy:2.12.0` in [deploy/compose.yaml](deploy/compose.yaml) on the existing `chaospilot` network, routing `order-service` (`CHAOSPILOT_PAYMENT_BASE_URL=http://toxiproxy:8666`) → `toxiproxy:8666` → `payment-service:8082`.
+  * Keep Prometheus scraping `order-service:8081` and `payment-service:8082` directly so `/metrics` collection is never distorted by injected proxy faults.
+  * Bind the Toxiproxy management API (`8474`) strictly to host loopback (`127.0.0.1:8474:8474`), leave the proxy data listener (`8666`) internal-only, mount no Docker socket, and run without `privileged` mode.
+  * Use Toxiproxy's native declarative `-config /etc/toxiproxy/toxiproxy.json` ([deploy/toxiproxy/toxiproxy.json](deploy/toxiproxy/toxiproxy.json), mounted `:ro`) with `enabled: true` and zero toxics on startup, paired with a `/toxiproxy-cli list` healthcheck so `order-service` (`depends_on: toxiproxy: condition: service_healthy`) starts only after the proxy is ready.
+* **Alternatives Considered:**
+  * *One-shot init container / `curl` script calling `POST /proxies`:* Adds an extra container/script lifecycle and risks race conditions or duplicate-create errors on restart compared to `-config`.
+  * *In-process fault toggles inside `payment-service`:* Pollutes workload business logic and cannot simulate TCP-level resets or socket stalls cleanly.
+* **Trade-offs & Consequences:** Native `-config` makes container startup deterministic and idempotent with zero duplicate proxies; however, because toxics are held in Toxiproxy's in-memory state, recreating the `toxiproxy` container resets any runtime toxics back to the clean `-config` baseline, while unrelated restarts of `order-service` or `prometheus` leave `toxiproxy` runtime toxics untouched. Additionally, the `/toxiproxy-cli list` healthcheck establishes Toxiproxy management API responsiveness, not end-to-end payment availability.
+* **Revisit Trigger:** When moving from single-host Docker Compose to Kubernetes/service-mesh fault injection (`ADR-004`).

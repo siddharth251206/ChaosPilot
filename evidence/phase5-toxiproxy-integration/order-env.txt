@@ -1,0 +1,1 @@
+CHAOSPILOT_PAYMENT_BASE_URL=http://toxiproxy:8666
