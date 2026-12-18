@@ -1,0 +1,420 @@
+{
+  "experiment_id": "experiment-008",
+  "timezone": "UTC",
+  "toxic_config_developer_reported": {
+    "proxy": "payment-service",
+    "type": "latency",
+    "stream": "downstream",
+    "toxicity": 1.0,
+    "latency_ms": 3000,
+    "jitter_ms": 0,
+    "order_service_timeout_ms": 2000
+  },
+  "raw_counter_deltas_18_38_40Z_to_18_48_15Z": {
+    "order_201": 425,
+    "order_504": 129,
+    "order_499_canceled": 1,
+    "order_total": 555,
+    "payment_200_approved": 554,
+    "episode_1_18_39_00Z_to_18_43_00Z": {
+      "order_201_at_18_43_00Z_transition": 4,
+      "order_504": 94,
+      "payment_200": 93,
+      "note": "payment_200 delta across 18:39:00Z->18:43:00Z is +93; +4 order_201 transitioned at 18:43:00Z after toxic removal"
+    },
+    "recovery_1_18_43_00Z_to_18_46_25Z": {
+      "order_201": 384,
+      "order_504": 0,
+      "payment_200": 388
+    },
+    "episode_2_18_46_25Z_to_18_48_15Z": {
+      "order_201": 0,
+      "order_504": 35,
+      "order_499_canceled": 1,
+      "payment_200": 36
+    },
+    "note_no_retries": "Zero automatic retries occurred; 129 HTTP 504 timeouts + 1 HTTP 499 canceled matched payment-service approving payments internally while order-service timed out."
+  },
+  "windows_utc": {
+    "healthy_reference_run_18_28_30Z_to_18_30_15Z": {
+      "order_rps": {
+        "n": 22,
+        "min": 1.917164,
+        "mean": 1.921768,
+        "max": 1.936301
+      },
+      "order_avg_latency_sec": {
+        "n": 22,
+        "min": 0.001647,
+        "mean": 0.001736,
+        "max": 0.001903
+      },
+      "order_p95_latency_sec": {
+        "n": 22,
+        "min": 0.002478,
+        "mean": 0.003278,
+        "max": 0.004172
+      },
+      "payment_avg_latency_sec": {
+        "n": 22,
+        "min": 0.000161,
+        "mean": 0.000179,
+        "max": 0.000203
+      },
+      "payment_p95_latency_sec": {
+        "n": 22,
+        "min": 0.00095,
+        "mean": 0.000955,
+        "max": 0.000959
+      },
+      "dep_avg_latency_sec": {
+        "n": 22,
+        "min": 0.001462,
+        "mean": 0.001547,
+        "max": 0.001692
+      },
+      "dep_p95_latency_sec": {
+        "n": 22,
+        "min": 0.002459,
+        "mean": 0.002814,
+        "max": 0.003344
+      }
+    },
+    "episode_1_sustained_fault_18_40_05Z_to_18_42_55Z": {
+      "order_up": {
+        "n": 35,
+        "min": 1.0,
+        "mean": 1.0,
+        "max": 1.0
+      },
+      "payment_up": {
+        "n": 35,
+        "min": 1.0,
+        "mean": 1.0,
+        "max": 1.0
+      },
+      "order_rps": {
+        "n": 35,
+        "min": 0.379562,
+        "mean": 0.395946,
+        "max": 0.399064
+      },
+      "order_201_rps": {
+        "n": 35,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "order_504_rps": {
+        "n": 35,
+        "min": 0.379562,
+        "mean": 0.395946,
+        "max": 0.399064
+      },
+      "order_499_rps": null,
+      "payment_rps": {
+        "n": 35,
+        "min": 0.377576,
+        "mean": 0.394613,
+        "max": 0.399064
+      },
+      "order_5xx_pct": {
+        "n": 35,
+        "min": 100.0,
+        "mean": 100.0,
+        "max": 100.0
+      },
+      "order_tech_failure_pct": {
+        "n": 35,
+        "min": 100.0,
+        "mean": 100.0,
+        "max": 100.0
+      },
+      "order_avg_latency_sec": {
+        "n": 35,
+        "min": 2.001358,
+        "mean": 2.001582,
+        "max": 2.001783
+      },
+      "order_p95_latency_sec": {
+        "n": 35,
+        "min": 2.095,
+        "mean": 2.095,
+        "max": 2.095
+      },
+      "payment_avg_latency_sec": {
+        "n": 35,
+        "min": 0.00013,
+        "mean": 0.000149,
+        "max": 0.000169
+      },
+      "payment_p95_latency_sec": {
+        "n": 35,
+        "min": 0.00095,
+        "mean": 0.00095,
+        "max": 0.00095
+      },
+      "dep_rps": {
+        "n": 35,
+        "min": 0.379562,
+        "mean": 0.395946,
+        "max": 0.399064
+      },
+      "dep_success_rps": {
+        "n": 35,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "dep_timeout_rps": {
+        "n": 35,
+        "min": 0.379562,
+        "mean": 0.395946,
+        "max": 0.399064
+      },
+      "dep_canceled_rps": null,
+      "dep_timeout_pct": {
+        "n": 35,
+        "min": 100.0,
+        "mean": 100.0,
+        "max": 100.0
+      },
+      "dep_avg_latency_sec": {
+        "n": 35,
+        "min": 2.001158,
+        "mean": 2.001349,
+        "max": 2.001489
+      },
+      "dep_p95_latency_sec": {
+        "n": 35,
+        "min": 2.095,
+        "mean": 2.095,
+        "max": 2.095
+      }
+    },
+    "recovery_1_steady_18_44_05Z_to_18_46_15Z": {
+      "order_up": {
+        "n": 27,
+        "min": 1.0,
+        "mean": 1.0,
+        "max": 1.0
+      },
+      "payment_up": {
+        "n": 27,
+        "min": 1.0,
+        "mean": 1.0,
+        "max": 1.0
+      },
+      "order_rps": {
+        "n": 27,
+        "min": 1.914913,
+        "mean": 1.92376,
+        "max": 1.940058
+      },
+      "order_201_rps": {
+        "n": 27,
+        "min": 1.914913,
+        "mean": 1.92376,
+        "max": 1.940058
+      },
+      "order_504_rps": {
+        "n": 27,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "order_499_rps": null,
+      "payment_rps": {
+        "n": 27,
+        "min": 1.914913,
+        "mean": 1.923731,
+        "max": 1.940691
+      },
+      "order_5xx_pct": {
+        "n": 27,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "order_tech_failure_pct": {
+        "n": 27,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "order_avg_latency_sec": {
+        "n": 27,
+        "min": 0.00135,
+        "mean": 0.001597,
+        "max": 0.001852
+      },
+      "order_p95_latency_sec": {
+        "n": 27,
+        "min": 0.002431,
+        "mean": 0.003141,
+        "max": 0.004054
+      },
+      "payment_avg_latency_sec": {
+        "n": 27,
+        "min": 0.000124,
+        "mean": 0.00016,
+        "max": 0.000196
+      },
+      "payment_p95_latency_sec": {
+        "n": 27,
+        "min": 0.00095,
+        "mean": 0.000958,
+        "max": 0.000968
+      },
+      "dep_rps": {
+        "n": 27,
+        "min": 1.914913,
+        "mean": 1.92376,
+        "max": 1.940058
+      },
+      "dep_success_rps": {
+        "n": 27,
+        "min": 1.914913,
+        "mean": 1.92376,
+        "max": 1.940058
+      },
+      "dep_timeout_rps": {
+        "n": 27,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "dep_canceled_rps": null,
+      "dep_timeout_pct": {
+        "n": 27,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "dep_avg_latency_sec": {
+        "n": 27,
+        "min": 0.001203,
+        "mean": 0.001429,
+        "max": 0.00166
+      },
+      "dep_p95_latency_sec": {
+        "n": 27,
+        "min": 0.002373,
+        "mean": 0.002431,
+        "max": 0.00248
+      }
+    },
+    "episode_2_sustained_fault_18_47_15Z_to_18_48_10Z": {
+      "order_up": {
+        "n": 12,
+        "min": 1.0,
+        "mean": 1.0,
+        "max": 1.0
+      },
+      "payment_up": {
+        "n": 12,
+        "min": 1.0,
+        "mean": 1.0,
+        "max": 1.0
+      },
+      "order_rps": {
+        "n": 12,
+        "min": 0.238436,
+        "mean": 0.36467,
+        "max": 0.398708
+      },
+      "order_201_rps": {
+        "n": 12,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "order_504_rps": {
+        "n": 12,
+        "min": 0.238436,
+        "mean": 0.36467,
+        "max": 0.398708
+      },
+      "order_499_rps": null,
+      "payment_rps": {
+        "n": 12,
+        "min": 0.27112,
+        "mean": 0.36464,
+        "max": 0.398695
+      },
+      "order_5xx_pct": {
+        "n": 12,
+        "min": 100.0,
+        "mean": 100.0,
+        "max": 100.0
+      },
+      "order_tech_failure_pct": {
+        "n": 12,
+        "min": 100.0,
+        "mean": 100.0,
+        "max": 100.0
+      },
+      "order_avg_latency_sec": {
+        "n": 12,
+        "min": 2.001657,
+        "mean": 2.001871,
+        "max": 2.002034
+      },
+      "order_p95_latency_sec": {
+        "n": 12,
+        "min": 2.095,
+        "mean": 2.095,
+        "max": 2.095
+      },
+      "payment_avg_latency_sec": {
+        "n": 12,
+        "min": 0.000144,
+        "mean": 0.00016,
+        "max": 0.000176
+      },
+      "payment_p95_latency_sec": {
+        "n": 12,
+        "min": 0.00095,
+        "mean": 0.00095,
+        "max": 0.00095
+      },
+      "dep_rps": {
+        "n": 12,
+        "min": 0.238436,
+        "mean": 0.36467,
+        "max": 0.398708
+      },
+      "dep_success_rps": {
+        "n": 12,
+        "min": 0.0,
+        "mean": 0.0,
+        "max": 0.0
+      },
+      "dep_timeout_rps": {
+        "n": 12,
+        "min": 0.238436,
+        "mean": 0.36467,
+        "max": 0.398708
+      },
+      "dep_canceled_rps": null,
+      "dep_timeout_pct": {
+        "n": 12,
+        "min": 100.0,
+        "mean": 100.0,
+        "max": 100.0
+      },
+      "dep_avg_latency_sec": {
+        "n": 12,
+        "min": 2.00145,
+        "mean": 2.001647,
+        "max": 2.001818
+      },
+      "dep_p95_latency_sec": {
+        "n": 12,
+        "min": 2.095,
+        "mean": 2.095,
+        "max": 2.095
+      }
+    }
+  }
+}
