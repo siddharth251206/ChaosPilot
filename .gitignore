@@ -1,0 +1,30 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Go build & test artifacts
+*.out
+*.test
+coverage.out
+/services/api/api
+/workloads/payment-service/payment-service
+/workloads/order-service/order-service
+
+# OS & editor scratch files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
