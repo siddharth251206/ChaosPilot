@@ -283,3 +283,69 @@ func TestInboundCancellationPanicAndUnwrap(t *testing.T) {
 		}
 	})
 }
+
+func TestHistogramBucketsAndSyntheticTimeoutResolution(t *testing.T) {
+	t.Parallel()
+
+	m := New()
+	wantBounds := []float64{
+		0.001, 0.0025, 0.005, 0.01, 0.025, 0.05,
+		0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10,
+	}
+
+	// Record synthetic observations: 1 fast (1.2ms) and 40 timeouts near 2.001s.
+	m.requestDuration.WithLabelValues("post", "/orders").Observe(0.0012)
+	m.dependencyDuration.WithLabelValues("payment-service", "create_payment").Observe(0.0012)
+	for i := 0; i < 40; i++ {
+		m.requestDuration.WithLabelValues("post", "/orders").Observe(2.001)
+		m.dependencyDuration.WithLabelValues("payment-service", "create_payment").Observe(2.001)
+	}
+
+	mfs, err := m.registry.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+
+	checked := 0
+	for _, mf := range mfs {
+		name := mf.GetName()
+		if name != "http_request_duration_seconds" && name != "dependency_request_duration_seconds" {
+			continue
+		}
+		checked++
+		hist := mf.GetMetric()[0].GetHistogram()
+		buckets := hist.GetBucket()
+		if len(buckets) != len(wantBounds) {
+			t.Fatalf("%s bucket count = %d, want %d", name, len(buckets), len(wantBounds))
+		}
+		for i, b := range buckets {
+			if b.GetUpperBound() != wantBounds[i] {
+				t.Fatalf("%s bucket[%d] upper bound = %v, want %v", name, i, b.GetUpperBound(), wantBounds[i])
+			}
+			var wantCum uint64 = 1
+			if wantBounds[i] < 0.0025 {
+				wantCum = 0
+			} else if wantBounds[i] >= 2.1 {
+				wantCum = 41
+			}
+			if b.GetCumulativeCount() != wantCum {
+				t.Fatalf("%s bucket(le=%v) cumulative = %d, want %d", name, wantBounds[i], b.GetCumulativeCount(), wantCum)
+			}
+		}
+		if hist.GetSampleCount() != 41 {
+			t.Fatalf("%s sample count = %d, want 41", name, hist.GetSampleCount())
+		}
+	}
+	if checked != 2 {
+		t.Fatalf("checked %d histograms, want 2", checked)
+	}
+
+	// Verify synthetic p95 linear interpolation for pure 2.001s timeouts:
+	// Old (2.0, 3.0] bucket: 2.0 + (3.0-2.0)*0.95 = 2.950s.
+	// New (2.0, 2.1] bucket: 2.0 + (2.1-2.0)*0.95 = 2.095s.
+	oldP95 := 2.0 + (3.0-2.0)*0.95
+	newP95 := 2.0 + (2.1-2.0)*0.95
+	if oldP95 != 2.95 || newP95 < 2.094 || newP95 > 2.096 {
+		t.Fatalf("unexpected interpolation sanity check: old=%v new=%v", oldP95, newP95)
+	}
+}

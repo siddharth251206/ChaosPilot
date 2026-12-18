@@ -177,3 +177,22 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Use `15s`–`30s` production scrape interval:* Lowers local storage churn, but slows interactive chaos-test feedback when observing short fault windows with `[1m]` rate queries.
 * **Trade-offs & Consequences:** The `5s` scrape interval and `7d`/`1GB` retention limits are **local MVP choices for short-lived chaos experiments, not production sizing recommendations** (production sizing depends on active series cardinality, scrape load, and retention SLOs).
 * **Revisit Trigger:** When adding `chaospilot-api` `/metrics` scraping, adding Go runtime collectors, or moving to multi-node/production deployments.
+
+---
+
+## ADR-012: Refined Classic Histogram Boundaries for Timeout and Sub-Millisecond Accuracy
+
+* **Status:** Accepted
+* **Date:** 2026-12-18
+* **Context:** Experiment 005 (`EV-006`, `EV-007`) demonstrated that coarse classic histogram boundaries (`0.005`..`10s`) caused `histogram_quantile(0.95, ...)` to report `2.950 s` during `2.001 s` dependency timeouts (`+47.4%` interpolation bias inside `(2.0, 3.0]`) and `4.75 ms` for healthy sub-millisecond requests inside `(0, 0.005]`.
+* **Decision:**
+  * Update `http_request_duration_seconds` and `dependency_request_duration_seconds` in both workload services to `0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10` seconds (`19` finite buckets + `+Inf`).
+  * Keep the existing metric names, labels, and per-service `internal/metrics` definitions without introducing a shared Go module solely for bucket constants.
+* **Alternatives Considered:**
+  * *Prometheus native histograms:* Eliminates manual bucket tuning via exponential bucketing in Prometheus `v3`, but requires enabling native-histogram scrape/client configuration and changes classic `_bucket` PromQL contracts.
+  * *Keep `1s`–`3s` coarse buckets:* Avoids adding series, but leaves ~`1s` quantization error right at `CHAOSPILOT_PAYMENT_TIMEOUT=2s`.
+* **Trade-offs & Consequences:**
+  * **Storage cost:** Adds `7` `_bucket` time series per active histogram label combination (`+21` series assuming one active label combination for each of the three histograms across `payment-service` inbound, `order-service` inbound, and `order-service` outbound)—negligible with bounded route/dependency labels.
+  * **Schema mixing warning:** Historical (`12`-bucket) and revised (`19`-bucket) `_bucket` series **must not be mixed** in a single `histogram_quantile()` range query across the schema transition; Experiment 005 (`2b84bb9`) remains the preserved baseline for the original schema.
+  * **Remaining limits:** Linear interpolation still applies within `(2.0, 2.1]` (for `40` synthetic `2.001 s` timeouts + `1` `1.2 ms` request, interpolated p95 is `2.094875 s` vs `2.94875 s` previously; live Experiment 006 measured `2.095 s` p95), the `1 ms` minimum boundary cannot distinguish individual sub-millisecond durations, and values above `10 s` remain capped at `10 s`.
+* **Revisit Trigger:** If ChaosPilot adopts Prometheus native histograms or OpenTelemetry exponential histograms across services.

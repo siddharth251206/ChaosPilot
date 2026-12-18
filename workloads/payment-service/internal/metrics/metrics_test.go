@@ -62,7 +62,7 @@ func TestHistogramBucketsAndIsolation(t *testing.T) {
 	for _, b := range hist.GetBucket() {
 		gotBuckets = append(gotBuckets, b.GetUpperBound())
 	}
-	wantBuckets := []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10}
+	wantBuckets := []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10}
 	if !reflect.DeepEqual(gotBuckets, wantBuckets) {
 		t.Fatalf("histogram buckets = %v, want %v", gotBuckets, wantBuckets)
 	}
@@ -327,5 +327,52 @@ func TestConcurrentInstrumentation(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(m.requestsInFlight); got != 0 {
 		t.Fatalf("post-concurrency in-flight = %v, want 0", got)
+	}
+}
+
+func TestHistogramBucketsAndCumulativeCounts(t *testing.T) {
+	t.Parallel()
+
+	m := New()
+	wantBounds := []float64{
+		0.001, 0.0025, 0.005, 0.01, 0.025, 0.05,
+		0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10,
+	}
+
+	// Record synthetic sub-millisecond and 2.001s observations.
+	m.requestDuration.WithLabelValues("post", "/payments").Observe(0.0002)
+	m.requestDuration.WithLabelValues("post", "/payments").Observe(2.001)
+
+	mfs, err := m.registry.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+
+	found := false
+	for _, mf := range mfs {
+		if mf.GetName() != "http_request_duration_seconds" {
+			continue
+		}
+		found = true
+		hist := mf.GetMetric()[0].GetHistogram()
+		buckets := hist.GetBucket()
+		if len(buckets) != len(wantBounds) {
+			t.Fatalf("bucket count = %d, want %d", len(buckets), len(wantBounds))
+		}
+		for i, b := range buckets {
+			if b.GetUpperBound() != wantBounds[i] {
+				t.Fatalf("bucket[%d] upper bound = %v, want %v", i, b.GetUpperBound(), wantBounds[i])
+			}
+			var wantCum uint64 = 1
+			if wantBounds[i] >= 2.1 {
+				wantCum = 2
+			}
+			if b.GetCumulativeCount() != wantCum {
+				t.Fatalf("bucket(le=%v) cumulative = %d, want %d", wantBounds[i], b.GetCumulativeCount(), wantCum)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("http_request_duration_seconds not found")
 	}
 }

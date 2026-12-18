@@ -134,7 +134,7 @@ sum by (job, dependency, operation) (dependency_requests_in_flight)
 ### Counter Resets & Histogram Quantile Notes
 
 * **Counter resets:** Process restarts reset in-memory Prometheus counters to `0`. `rate()` detects counter decreases between consecutive scrapes and compensates automatically, provided at least two samples exist in the `[1m]` window (`5s` scrape interval provides ~12 samples/minute). Short windows immediately after a restart can briefly under-sample until two post-restart scrapes complete.
-* **Histogram quantile limits:** `histogram_quantile(0.95, ...)` assumes linear interpolation within the matching `[le]` bucket (`0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10`s). Accuracies are bounded by bucket widths (for example, between `1s` and `2s`, or capped at `10s` for `+Inf` tail requests), and low sample counts in `[1m]` can yield noisy quantile estimates.
+* **Histogram quantile limits:** `histogram_quantile(0.95, ...)` assumes linear interpolation within the matching `[le]` bucket (`0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10`s). Accuracies are bounded by bucket widths (for example, `0.1s` around the `2s` timeout boundary, or capped at `10s` for `+Inf` tail requests), and low sample counts in `[1m]` can yield noisy quantile estimates.
 
 ---
 

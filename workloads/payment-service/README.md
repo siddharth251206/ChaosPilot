@@ -28,7 +28,7 @@ All responses use `Content-Type: application/json; charset=utf-8` and echo a val
 | Metric | Type | Labels | Description |
 | :--- | :--- | :--- | :--- |
 | `http_requests_total` | `CounterVec` | `method`, `route`, `code` | Total `/payments` requests partitioned by sanitized lowercase HTTP method (`unknown` for non-standard methods), fixed `route="/payments"`, and status code (`200`, `400`, `402`, `405`, `413`, synthetic `499` on no-response caller cancellation, or synthetic `500` on uncommitted panic). |
-| `http_request_duration_seconds` | `HistogramVec` | `method`, `route` | `/payments` request latency in seconds with buckets `0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10`. |
+| `http_request_duration_seconds` | `HistogramVec` | `method`, `route` | `/payments` request latency in seconds with buckets `0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10`. |
 | `http_requests_in_flight` | `Gauge` | *(none)* | Current number of active `/payments` requests. |
 | `http_request_panics_total` | `CounterVec` | `method`, `route`, `code`, `committed` | Total panicking `/payments` requests (`code` matches `http_requests_total`, `committed="true"` or `"false"`). |
 
