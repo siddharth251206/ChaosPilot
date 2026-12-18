@@ -1,0 +1,43 @@
+{
+  "experiment_id": "experiment-006",
+  "timezone": "UTC",
+  "window_utc": {
+    "start": "2026-12-18T17:24:00Z",
+    "end": "2026-12-18T17:31:00Z",
+    "step": "5s"
+  },
+  "payment_service_down_scrapes": {
+    "count": 25,
+    "first_down": "17:26:20Z",
+    "last_down": "17:28:20Z"
+  },
+  "sustained_outage_100pct_5xx": {
+    "span": ["17:27:10Z", "17:28:25Z"],
+    "samples": 16,
+    "order_rps_mean": 0.382851,
+    "order_avg_latency_sec_mean": 1.990924,
+    "order_avg_latency_sec_max": 2.001142,
+    "order_p95_latency_sec": 2.095,
+    "dep_avg_latency_sec_mean": 1.990695,
+    "dep_p95_latency_sec": 2.095,
+    "dep_timeout_pct": 100.0
+  },
+  "recovered_0pct_5xx": {
+    "span": ["17:29:25Z", "17:30:40Z"],
+    "samples": 16,
+    "order_rps_mean": 1.269789,
+    "order_rps_max": 1.940867,
+    "order_avg_latency_sec_mean": 0.000925,
+    "order_p95_latency_sec_mean": 0.002334
+  },
+  "comparison_vs_experiment_005": {
+    "exp005_p95_sec": 2.95,
+    "exp005_avg_sec": 2.001118,
+    "exp005_p95_minus_avg_sec": 0.948882,
+    "exp006_p95_sec": 2.095,
+    "exp006_avg_sec": 1.990924,
+    "exp006_p95_minus_avg_sec": 0.104076,
+    "discrepancy_reduction_sec": 0.844806,
+    "discrepancy_reduction_pct": 89.03
+  }
+}

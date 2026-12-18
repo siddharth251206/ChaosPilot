@@ -11,8 +11,8 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 * [x] Inspect local environment and empty repository state.
 * [x] Define monorepo layout and progressive technology rules.
 * [x] Author foundational documentation (`README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `DESIGN_DECISIONS.md`, `TASKS.md`, `TESTING.md`).
-* [ ] Relocate working Git clone from Windows OneDrive path into WSL2 Ubuntu native Linux filesystem (owner action).
-* [ ] Verify prerequisite toolchains in target dev environment (`git`, `go`, `python3`, `docker`, `docker compose`).
+* [x] Relocate working Git clone from Windows OneDrive path into WSL2 Ubuntu native Linux filesystem (owner action).
+* [x] Verify prerequisite toolchains in target dev environment (`git`, `go`, `python3`, `docker`, `docker compose`).
 
 **Acceptance Criteria:**
 * All 6 root documentation files exist, are internally consistent, and clearly separate MVP scope from deferred infrastructure.
@@ -26,8 +26,8 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 **Objective:** Build a minimal, realistic distributed target application and local Compose harness so failures can be injected and observed deterministically.
 
 * [ ] Add repo hygiene files (`.gitignore`, `.editorconfig`).
-* [ ] Implement a 2-service sample workload in `workloads/` (e.g., `order-api` calling `payment-service` over HTTP).
-* [ ] Instrument both services with `/healthz`, `/readyz`, structured JSON logging, and Prometheus `/metrics` (request rate, error count, latency histogram).
+* [x] Implement a 2-service sample workload in `workloads/` (e.g., `order-api` calling `payment-service` over HTTP).
+* [x] Instrument both services with `/healthz`, `/readyz`, structured JSON logging, and Prometheus `/metrics` (request rate, error count, latency histogram).
 * [ ] Add `deploy/` Docker Compose definition running the sample workload, Toxiproxy on the inter-service path, and Prometheus scraping.
 * [ ] Add repeatable fault-injection script/helper in `scripts/` (e.g., inject latency/timeout or downstream failure via Toxiproxy and clear it).
 
