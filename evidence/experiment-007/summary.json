@@ -1,0 +1,169 @@
+{
+  "experiment_id": "experiment-007",
+  "timezone": "UTC",
+  "toxic_config_developer_reported": {
+    "proxy": "payment-service",
+    "toxic_name": "latency-1000ms",
+    "type": "latency",
+    "stream": "downstream",
+    "toxicity": 1.0,
+    "latency_ms": 1000,
+    "jitter_ms": 0
+  },
+  "windows_utc": {
+    "baseline_pre_fault": [
+      "18:18:10Z",
+      "18:18:15Z"
+    ],
+    "sustained_fault": [
+      "18:19:15Z",
+      "18:21:30Z"
+    ],
+    "recovered": [
+      "18:22:30Z",
+      "18:22:45Z"
+    ]
+  },
+  "baseline": {
+    "order_rps": {
+      "n": 2,
+      "min": 0.452456,
+      "mean": 0.542959,
+      "max": 0.633461
+    },
+    "order_avg_sec": {
+      "n": 2,
+      "min": 0.002118,
+      "mean": 0.002181,
+      "max": 0.002244
+    },
+    "order_p95_sec": {
+      "n": 2,
+      "min": 0.004375,
+      "mean": 0.004531,
+      "max": 0.004687
+    },
+    "payment_avg_sec": {
+      "n": 2,
+      "min": 0.000217,
+      "mean": 0.000227,
+      "max": 0.000237
+    },
+    "payment_p95_sec": {
+      "n": 2,
+      "min": 0.000976,
+      "mean": 0.00098,
+      "max": 0.000985
+    },
+    "dep_avg_sec": {
+      "n": 2,
+      "min": 0.001907,
+      "mean": 0.001962,
+      "max": 0.002018
+    },
+    "order_5xx_pct": {
+      "n": 2,
+      "min": 0.0,
+      "mean": 0.0,
+      "max": 0.0
+    }
+  },
+  "sustained_fault": {
+    "order_rps": {
+      "n": 28,
+      "min": 0.650783,
+      "mean": 0.654558,
+      "max": 0.671177
+    },
+    "order_avg_sec": {
+      "n": 28,
+      "min": 1.002146,
+      "mean": 1.002642,
+      "max": 1.003026
+    },
+    "order_p95_sec": {
+      "n": 28,
+      "min": 1.475,
+      "mean": 1.475,
+      "max": 1.475
+    },
+    "payment_avg_sec": {
+      "n": 28,
+      "min": 0.000125,
+      "mean": 0.000185,
+      "max": 0.000239
+    },
+    "payment_p95_sec": {
+      "n": 28,
+      "min": 0.00095,
+      "mean": 0.000961,
+      "max": 0.000977
+    },
+    "dep_avg_sec": {
+      "n": 28,
+      "min": 1.001977,
+      "mean": 1.002446,
+      "max": 1.002819
+    },
+    "dep_p95_sec": {
+      "n": 28,
+      "min": 1.475,
+      "mean": 1.475,
+      "max": 1.475
+    },
+    "order_5xx_pct": {
+      "n": 28,
+      "min": 0.0,
+      "mean": 0.0,
+      "max": 0.0
+    },
+    "dep_timeout_pct": {
+      "n": 28,
+      "min": 0.0,
+      "mean": 0.0,
+      "max": 0.0
+    }
+  },
+  "recovered": {
+    "order_rps": {
+      "n": 4,
+      "min": 0.108383,
+      "mean": 0.375493,
+      "max": 0.634898
+    },
+    "order_avg_sec": {
+      "n": 4,
+      "min": 0.001501,
+      "mean": 0.001631,
+      "max": 0.001737
+    },
+    "order_p95_sec": {
+      "n": 4,
+      "min": 0.003,
+      "mean": 0.003984,
+      "max": 0.004625
+    },
+    "payment_avg_sec": {
+      "n": 4,
+      "min": 0.000117,
+      "mean": 0.000143,
+      "max": 0.000159
+    },
+    "dep_avg_sec": {
+      "n": 4,
+      "min": 0.001342,
+      "mean": 0.00146,
+      "max": 0.001553
+    },
+    "order_5xx_pct": {
+      "n": 4,
+      "min": 0.0,
+      "mean": 0.0,
+      "max": 0.0
+    }
+  },
+  "derived": {
+    "order_avg_latency_amplification_x": 459.7,
+    "order_minus_payment_avg_latency_sec": 1.002457
+  }
+}
