@@ -4,7 +4,7 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 
 ---
 
-## Milestone 0: Foundation & Engineering Setup (In Progress)
+## Milestone 0: Foundation & Engineering Setup (Complete)
 
 **Objective:** Establish repository structure, engineering guardrails, architecture boundaries, and testing standards before writing application code.
 
@@ -21,15 +21,15 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 
 ---
 
-## Milestone 1: Observable Sample Distributed Workload & Fault Gate (MVP Base)
+## Milestone 1: Observable Sample Distributed Workload & Fault Gate (MVP Base — Complete)
 
 **Objective:** Build a minimal, realistic distributed target application and local Compose harness so failures can be injected and observed deterministically.
 
 * [x] Add repo hygiene files (`.gitignore`, `.editorconfig`).
 * [x] Implement a 2-service sample workload in `workloads/` (e.g., `order-api` calling `payment-service` over HTTP).
 * [x] Instrument both services with `/healthz`, `/readyz`, structured JSON logging, and Prometheus `/metrics` (request rate, error count, latency histogram).
-* [ ] Add `deploy/` Docker Compose definition running the sample workload, Toxiproxy on the inter-service path, and Prometheus scraping.
-* [ ] Add repeatable fault-injection script/helper in `scripts/` (e.g., inject latency/timeout or downstream failure via Toxiproxy and clear it).
+* [x] Add `deploy/` Docker Compose definition running the sample workload, Toxiproxy on the inter-service path, and Prometheus scraping.
+* [x] Add repeatable fault-injection script/helper in `scripts/` (e.g., inject latency/timeout or downstream failure via Toxiproxy and clear it).
 
 **Acceptance Criteria:**
 * `docker compose up` starts the sample workload, Toxiproxy, and Prometheus cleanly in WSL2.

@@ -1,0 +1,64 @@
+{
+  "status": "success",
+  "data": {
+    "activeTargets": [
+      {
+        "discoveredLabels": {
+          "__address__": "order-service:8081",
+          "__always_scrape_classic_histograms__": "false",
+          "__convert_classic_histograms_to_nhcb__": "false",
+          "__metrics_path__": "/metrics",
+          "__scheme__": "http",
+          "__scrape_interval__": "5s",
+          "__scrape_native_histograms__": "false",
+          "__scrape_timeout__": "3s",
+          "job": "order-service"
+        },
+        "labels": {
+          "instance": "order-service:8081",
+          "job": "order-service"
+        },
+        "scrapePool": "order-service",
+        "scrapeUrl": "http://order-service:8081/metrics",
+        "globalUrl": "http://order-service:8081/metrics",
+        "lastError": "",
+        "lastScrape": "2026-12-18T19:19:36.029556901Z",
+        "lastScrapeDuration": 0.002555037,
+        "health": "up",
+        "scrapeInterval": "5s",
+        "scrapeTimeout": "3s"
+      },
+      {
+        "discoveredLabels": {
+          "__address__": "payment-service:8082",
+          "__always_scrape_classic_histograms__": "false",
+          "__convert_classic_histograms_to_nhcb__": "false",
+          "__metrics_path__": "/metrics",
+          "__scheme__": "http",
+          "__scrape_interval__": "5s",
+          "__scrape_native_histograms__": "false",
+          "__scrape_timeout__": "3s",
+          "job": "payment-service"
+        },
+        "labels": {
+          "instance": "payment-service:8082",
+          "job": "payment-service"
+        },
+        "scrapePool": "payment-service",
+        "scrapeUrl": "http://payment-service:8082/metrics",
+        "globalUrl": "http://payment-service:8082/metrics",
+        "lastError": "",
+        "lastScrape": "2026-12-18T19:19:37.711151832Z",
+        "lastScrapeDuration": 0.001064253,
+        "health": "up",
+        "scrapeInterval": "5s",
+        "scrapeTimeout": "3s"
+      }
+    ],
+    "droppedTargets": [],
+    "droppedTargetCounts": {
+      "order-service": 0,
+      "payment-service": 0
+    }
+  }
+}
