@@ -1,0 +1,26 @@
+{
+  "start": "2026-12-17T18:53:00Z",
+  "end": "2026-12-17T19:10:00Z",
+  "step": "5s",
+  "queries": {
+    "01_up": "up{job=~\"order-service|payment-service\"}",
+    "02_inbound_throughput_rps": "sum by (job, route) (rate(http_requests_total[1m]))",
+    "03_inbound_status_rates_rps": "sum by (job, route, code) (rate(http_requests_total[1m]))",
+    "04_http_5xx_error_pct": "100 * ((sum by (job) (rate(http_requests_total{code=~\"5..\"}[1m])) or (0 * (sum by (job) (rate(http_requests_total[1m])) > 0))) / ((sum by (job) (rate(http_requests_total[1m])) > 0) and on (job) (max by (job) (up) == 1)))",
+    "05_technical_failure_pct": "100 * (((sum by (job) (rate(http_requests_total{code=~\"5..\"}[1m])) or (0 * (sum by (job) (rate(http_requests_total[1m])) > 0))) + (sum by (job) (rate(http_request_panics_total{code!~\"5..\"}[1m])) or (0 * (sum by (job) (rate(http_requests_total[1m])) > 0)))) / ((sum by (job) (rate(http_requests_total[1m])) > 0) and on (job) (max by (job) (up) == 1)))",
+    "06_inbound_avg_latency_sec": "sum by (job, route) (rate(http_request_duration_seconds_sum[1m])) / (sum by (job, route) (rate(http_request_duration_seconds_count[1m])) > 0)",
+    "07_inbound_p95_latency_sec": "histogram_quantile(0.95, sum by (job, route, le) (rate(http_request_duration_seconds_bucket[1m])))",
+    "08_dependency_throughput_rps": "sum by (job, dependency, operation) (rate(dependency_requests_total[1m]))",
+    "08b_dependency_outcome_rates_rps": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total[1m]))",
+    "09_dependency_timeout_pct": "100 * ((sum by (job, dependency, operation) (rate(dependency_requests_total{outcome=\"timeout\"}[1m])) or (0 * (sum by (job, dependency, operation) (rate(dependency_requests_total[1m])) > 0))) / ((sum by (job, dependency, operation) (rate(dependency_requests_total[1m])) > 0) and on (job) (max by (job) (up) == 1)))",
+    "10_dependency_technical_failure_pct": "100 * ((sum by (job, dependency, operation) (rate(dependency_requests_total{outcome=~\"timeout|transport_error|upstream_error|invalid_response\"}[1m])) or (0 * (sum by (job, dependency, operation) (rate(dependency_requests_total[1m])) > 0))) / ((sum by (job, dependency, operation) (rate(dependency_requests_total[1m])) > 0) and on (job) (max by (job) (up) == 1)))",
+    "11_dependency_avg_latency_sec": "sum by (job, dependency, operation) (rate(dependency_request_duration_seconds_sum[1m])) / (sum by (job, dependency, operation) (rate(dependency_request_duration_seconds_count[1m])) > 0)",
+    "12_dependency_p95_latency_sec": "histogram_quantile(0.95, sum by (job, dependency, operation, le) (rate(dependency_request_duration_seconds_bucket[1m])))",
+    "13_counter_resets_1m": "resets(http_requests_total[1m])",
+    "14_in_flight_inbound": "sum by (job) (http_requests_in_flight)",
+    "15_in_flight_dependency": "sum by (job, dependency, operation) (dependency_requests_in_flight)",
+    "16_raw_http_requests_total": "http_requests_total",
+    "17_raw_dependency_requests_total": "dependency_requests_total",
+    "13b_counter_resets_5m": "resets(http_requests_total[5m])"
+  }
+}
