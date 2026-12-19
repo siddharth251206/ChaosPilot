@@ -234,3 +234,23 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *`toxiproxy-cli` wrapper:* Requires invoking Docker exec or installing the CLI on the host, whereas `curl` + `jq` directly calls the loopback API already bound in `deploy/compose.yaml`.
 * **Trade-offs & Consequences:** These scripts are **developer-controlled local test harnesses, not production remediation mechanisms**. `generate-traffic.sh` is single-concurrency closed-loop (not a capacity generator), and `shellcheck` is currently unavailable locally (verified via `bash -n` and mock-server integration suite `scripts/test-scripts.sh`).
 * **Revisit Trigger:** When adding automated multi-concurrency load testing or CI-driven fault orchestration across more than one dependency proxy.
+
+---
+
+## ADR-015: Standard-Library Read-Only Prometheus Instant-Query Client
+
+* **Status:** Accepted
+* **Date:** 2026-12-18
+* **Context:** Milestone 2 requires the Go control plane (`services/api`) to query Prometheus telemetry before building anomaly detection, polling loops, or incident management. Using a heavy client library or exposing an unrestricted PromQL endpoint adds unnecessary dependencies and security risk.
+* **Decision:**
+  * Add `services/api/internal/prometheus/` using **Go standard library only** (`net/http`, `net/url`, `encoding/json`, `context`, `strconv`, `math`).
+  * Expose a minimal read-only interface: `New(baseURL, timeout)`, `Query(ctx, promQL, evalTime)`, and `CloseIdleConnections()`, querying only `GET /api/v1/query` with URL-encoded `query` and optional `time`, `1 MiB` response-body limit (`io.LimitReader` + `+1` overflow detection), no application-level retries (note Go's `net/http.Transport` may still transparently retry idempotent `GET` requests on stale reused keep-alive connections), and no arbitrary redirect following (`http.ErrUseLastResponse`).
+  * Reject embedded credentials (`u.User != nil`) and negative sample timestamps in addition to strict missing-vs-empty `result` array and trailing-JSON checks.
+  * Independently validate HTTP status and JSON envelope `status`, restrict `resultType` to `"vector"`, preserve all labeled samples, `Warnings`, and `Infos`, and preserve non-finite values (`NaN`, `+Inf`, `-Inf`) via `Sample.Value` + `Sample.RawValue` + `Sample.IsFinite()` (never coercing missing/invalid/non-finite values to `0`).
+  * Extend `services/api/internal/config/` with `CHAOSPILOT_PROMETHEUS_BASE_URL` (default `http://127.0.0.1:9090`; Compose `http://prometheus:9090`) and `CHAOSPILOT_PROMETHEUS_TIMEOUT` (default `3s`) without making control-plane startup or `/readyz` depend on Prometheus availability.
+* **Alternatives Considered:**
+  * *`github.com/prometheus/client_golang/api/prometheus/v1`:* Pulls external API dependencies into `services/api` (currently stdlib-only) and exposes many write/admin/range endpoints unnecessary for Phase 6.1.
+  * *Coerce `NaN`/`+Inf`/`-Inf` to `0` or return only the first sample:* Hides missing/broken PromQL divisions and silently drops labeled series.
+  * *Expose a live `/query` HTTP endpoint for verification:* Adds attack surface; an opt-in Go test (`CHAOSPILOT_RUN_LIVE_PROMETHEUS_TESTS=1`) verifies live Prometheus cleanly.
+* **Trade-offs & Consequences:** Supports only instant-vector queries (`resultType == "vector"`); range queries (`matrix`), scalar results, and periodic polling are deferred until the telemetry collector milestone requires them.
+* **Revisit Trigger:** When Milestone 2 adds range queries for historical lookbacks or adopts a shared observability client across multiple Go control-plane services.

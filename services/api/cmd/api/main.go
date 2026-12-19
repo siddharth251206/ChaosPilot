@@ -45,6 +45,8 @@ func run(ctx context.Context, logOut io.Writer) error {
 		"listen_addr", cfg.ListenAddr,
 		"log_level", cfg.LogLevel,
 		"shutdown_timeout", cfg.ShutdownTimeout.String(),
+		"prometheus_base_url", cfg.PrometheusBaseURL,
+		"prometheus_timeout", cfg.PrometheusTimeout.String(),
 	)
 
 	srv, err := server.New(server.Options{

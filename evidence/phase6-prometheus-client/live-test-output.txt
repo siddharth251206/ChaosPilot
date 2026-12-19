@@ -1,0 +1,7 @@
+=== RUN   TestLivePrometheusQueries
+    live_test.go:41: up{job="order-service"} = 1 (finite=true, ts=1797686146.173)
+    live_test.go:41: up{job="payment-service"} = 1 (finite=true, ts=1797686146.175)
+    live_test.go:51: nonexistent metric returned empty vector (0 samples)
+--- PASS: TestLivePrometheusQueries (0.01s)
+PASS
+ok github.com/siddharth251206/ChaosPilot/services/api/internal/prometheus 0.008s

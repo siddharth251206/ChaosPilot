@@ -73,6 +73,8 @@ services:
     environment:
       CHAOSPILOT_LISTEN_ADDR: ":8080"
       CHAOSPILOT_LOG_LEVEL: "info"
+      CHAOSPILOT_PROMETHEUS_BASE_URL: "http://prometheus:9090"
+      CHAOSPILOT_PROMETHEUS_TIMEOUT: "3s"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 5s

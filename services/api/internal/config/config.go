@@ -2,22 +2,27 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 )
 
 const (
-	DefaultListenAddr      = ":8080"
-	DefaultLogLevel        = "info"
-	DefaultShutdownTimeout = 10 * time.Second
+	DefaultListenAddr        = ":8080"
+	DefaultLogLevel          = "info"
+	DefaultShutdownTimeout   = 10 * time.Second
+	DefaultPrometheusBaseURL = "http://127.0.0.1:9090"
+	DefaultPrometheusTimeout = 3 * time.Second
 )
 
 // Config holds immutable runtime configuration for the ChaosPilot API service.
 type Config struct {
-	ListenAddr      string
-	LogLevel        string
-	ShutdownTimeout time.Duration
+	ListenAddr        string
+	LogLevel          string
+	ShutdownTimeout   time.Duration
+	PrometheusBaseURL string
+	PrometheusTimeout time.Duration
 }
 
 // Load reads service configuration from process environment variables.
@@ -32,9 +37,11 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
-		ListenAddr:      DefaultListenAddr,
-		LogLevel:        DefaultLogLevel,
-		ShutdownTimeout: DefaultShutdownTimeout,
+		ListenAddr:        DefaultListenAddr,
+		LogLevel:          DefaultLogLevel,
+		ShutdownTimeout:   DefaultShutdownTimeout,
+		PrometheusBaseURL: DefaultPrometheusBaseURL,
+		PrometheusTimeout: DefaultPrometheusTimeout,
 	}
 
 	if val, ok := lookup("CHAOSPILOT_LISTEN_ADDR"); ok {
@@ -64,6 +71,26 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, fmt.Errorf("CHAOSPILOT_SHUTDOWN_TIMEOUT must be positive, got %s", d)
 		}
 		cfg.ShutdownTimeout = d
+	}
+
+	if val, ok := lookup("CHAOSPILOT_PROMETHEUS_BASE_URL"); ok {
+		trimmed := strings.TrimSpace(val)
+		u, err := url.Parse(trimmed)
+		if trimmed == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_PROMETHEUS_BASE_URL %q: must be a valid http/https base URL without credentials, query, or fragment", val)
+		}
+		cfg.PrometheusBaseURL = strings.TrimRight(u.String(), "/")
+	}
+
+	if val, ok := lookup("CHAOSPILOT_PROMETHEUS_TIMEOUT"); ok {
+		d, err := time.ParseDuration(strings.TrimSpace(val))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_PROMETHEUS_TIMEOUT %q: %w", val, err)
+		}
+		if d <= 0 {
+			return Config{}, fmt.Errorf("CHAOSPILOT_PROMETHEUS_TIMEOUT must be positive, got %s", d)
+		}
+		cfg.PrometheusTimeout = d
 	}
 
 	return cfg, nil

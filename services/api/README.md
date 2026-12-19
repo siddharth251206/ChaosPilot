@@ -28,6 +28,8 @@ Configuration is loaded from environment variables at startup:
 | `CHAOSPILOT_LISTEN_ADDR` | `:8080` | Non-empty host:port | TCP address the HTTP server binds to. |
 | `CHAOSPILOT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Minimum `log/slog` JSON log level. |
 | `CHAOSPILOT_SHUTDOWN_TIMEOUT` | `10s` | Positive Go duration (e.g. `5s`, `30s`) | Maximum time allowed for graceful shutdown before exiting. |
+| `CHAOSPILOT_PROMETHEUS_BASE_URL` | `http://127.0.0.1:9090` | `http`/`https` base URL (no query/fragment) | Prometheus endpoint used by `internal/prometheus` (`http://prometheus:9090` in Compose). Does **not** affect `/readyz`. |
+| `CHAOSPILOT_PROMETHEUS_TIMEOUT` | `3s` | Positive Go duration | Per-query outbound timeout for Prometheus instant queries. |
 
 ---
 
@@ -82,4 +84,13 @@ curl -i http://localhost:8080/unknown
 
 # Unsupported method (405 JSON)
 curl -i -X POST http://localhost:8080/healthz
+```
+
+---
+
+## Opt-In Live Prometheus Client Verification
+
+```bash
+cd services/api
+CHAOSPILOT_RUN_LIVE_PROMETHEUS_TESTS=1 go test -v ./internal/prometheus -run TestLivePrometheusQueries
 ```

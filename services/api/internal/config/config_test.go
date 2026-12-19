@@ -25,23 +25,57 @@ func TestLoadFrom(t *testing.T) {
 			name: "defaults when unset",
 			env:  map[string]string{},
 			want: Config{
-				ListenAddr:      DefaultListenAddr,
-				LogLevel:        DefaultLogLevel,
-				ShutdownTimeout: DefaultShutdownTimeout,
+				ListenAddr:        DefaultListenAddr,
+				LogLevel:          DefaultLogLevel,
+				ShutdownTimeout:   DefaultShutdownTimeout,
+				PrometheusBaseURL: DefaultPrometheusBaseURL,
+				PrometheusTimeout: DefaultPrometheusTimeout,
 			},
 		},
 		{
 			name: "valid overrides",
 			env: map[string]string{
-				"CHAOSPILOT_LISTEN_ADDR":      "127.0.0.1:9090",
-				"CHAOSPILOT_LOG_LEVEL":        "  DEBUG ",
-				"CHAOSPILOT_SHUTDOWN_TIMEOUT": "25s",
+				"CHAOSPILOT_LISTEN_ADDR":         "127.0.0.1:9090",
+				"CHAOSPILOT_LOG_LEVEL":           "  DEBUG ",
+				"CHAOSPILOT_SHUTDOWN_TIMEOUT":    "25s",
+				"CHAOSPILOT_PROMETHEUS_BASE_URL": " http://prometheus:9090/ ",
+				"CHAOSPILOT_PROMETHEUS_TIMEOUT":  "5s",
 			},
 			want: Config{
-				ListenAddr:      "127.0.0.1:9090",
-				LogLevel:        "debug",
-				ShutdownTimeout: 25 * time.Second,
+				ListenAddr:        "127.0.0.1:9090",
+				LogLevel:          "debug",
+				ShutdownTimeout:   25 * time.Second,
+				PrometheusBaseURL: "http://prometheus:9090",
+				PrometheusTimeout: 5 * time.Second,
 			},
+		},
+		{
+			name: "invalid prometheus base url scheme fails",
+			env: map[string]string{
+				"CHAOSPILOT_PROMETHEUS_BASE_URL": "ftp://prometheus:9090",
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid prometheus base url embedded credentials fails",
+			env: map[string]string{
+				"CHAOSPILOT_PROMETHEUS_BASE_URL": "http://user:pass@prometheus:9090",
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid prometheus base url query fails",
+			env: map[string]string{
+				"CHAOSPILOT_PROMETHEUS_BASE_URL": "http://prometheus:9090?a=1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid prometheus timeout fails",
+			env: map[string]string{
+				"CHAOSPILOT_PROMETHEUS_TIMEOUT": "0s",
+			},
+			wantErr: true,
 		},
 		{
 			name: "empty listen address fails",
