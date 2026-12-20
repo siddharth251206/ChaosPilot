@@ -367,3 +367,31 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Same-service correlation can occasionally group two truly independent simultaneous faults on the same service into one incident (acceptable trade-off vs. duplicate alert storms in the single-target MVP; revisit when multi-hop tracing or topology correlation arrives).
   * No persistence, HTTP endpoints, evidence-snapshot schema, or correlation execution exists yet.
 * **Revisit Trigger:** When Phase 7.2 introduces PostgreSQL schema migrations/persistence, when Milestone 3 adds RCA/evidence-snapshot contracts, or when multi-service topology correlation is needed.
+
+---
+
+## ADR-021: PostgreSQL Infrastructure, Incident Schema Constraints, and Atomic SQL Migration Runner
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Phase 7.1 (`ADR-020`, `4080d85`) defined v1.0 JSON Schemas and the pure Go incident lifecycle state machine. Phase 7.2 introduces durable PostgreSQL infrastructure and versioned schema migrations before integrating any Go database driver or incident HTTP endpoints.
+* **Decision:**
+  * Add `postgres` to `deploy/compose.yaml` using the explicitly pinned official image **`postgres:17.12-alpine3.24`** (verified via Docker Hub API, `sha256:b1a82bbd00d3a590fa07ae000cf6043af30b41589fe4d1bfc758239d5ea610d7`, `linux/amd64` + `linux/arm64`), internal Compose network only (no published host port by default), named volume `postgres-data:/var/lib/postgresql/data` (PostgreSQL 17 `PGDATA` layout), `pg_isready` healthcheck, and fail-closed credentials via gitignored `deploy/.env` (`deploy/.env.example` tracked with safe placeholders; zero committed passwords).
+  * Do **not** add `depends_on: postgres` to `chaospilot-api` yet so monitoring remains decoupled until persistence integration.
+  * Implement [deploy/postgres/migrations/0001_initial_incident_schema.sql](deploy/postgres/migrations/0001_initial_incident_schema.sql) with:
+    * `incidents` — lifecycle constraints mirroring `incident.v1.schema.json` / `internal/incident`, positive optimistic-concurrency `version`, and partial unique index `incidents_one_unresolved_per_service_idx ON incidents (service) WHERE status <> 'RESOLVED'`.
+    * `incident_anomalies` — FK (`ON DELETE RESTRICT`), unique `opening_event_id`/`clearing_event_id`, and partial unique index `incident_anomalies_one_active_rule_per_incident_idx ON incident_anomalies (incident_id, rule_id) WHERE cleared_at IS NULL` (permits repeated sequential episodes of the same rule while blocking duplicate concurrently active episodes).
+    * `incident_events` — immutable JSONB audit timeline (`jsonb_typeof(payload) = 'object'`), nullable unique `source_anomaly_event_id`, supporting both anomaly events and lifecycle transitions.
+  * Defer `recovery_actions` until policy and recovery-action semantics are defined.
+  * Implement [deploy/postgres/migrate.sh](deploy/postgres/migrate.sh) executing a **single** `psql -v ON_ERROR_STOP=1` session inside the Compose `postgres` container (no host `psql` or Go ORM/driver required), holding session-level `pg_advisory_lock(72401001)`, tracking `schema_migrations` with SHA-256 checksums, rejecting modified applied migrations, and wrapping each pending file + registry insert atomically in `BEGIN ... COMMIT`.
+* **Alternatives Considered:**
+  * *PostgreSQL 18 (`18.7-alpine3.24`):* Valid option, but changed default volume layout to `/var/lib/postgresql` (`PGDATA=/var/lib/postgresql/18/docker`); PG 17 (`17.12-alpine3.24`) keeps the mature `/var/lib/postgresql/data` convention with long upstream support.
+  * *`/docker-entrypoint-initdb.d/` scripts only:* Runs only on empty volumes and cannot apply future schema migrations to existing persisted data.
+  * *Go ORM / external migration binary (e.g., `golang-migrate`):* Unnecessary external dependency before Go DB persistence begins.
+  * *Exclude `ESCALATED` from unresolved unique index:* Would allow automation to open a fresh incident while an escalated incident remains unresolved, bypassing the halt.
+* **Trade-offs & Consequences:**
+  * Keeping `ESCALATED` inside `WHERE status <> 'RESOLVED'` prevents duplicate automated incidents during an active halt, but requires a future manual operator workflow (resolve or reopen) before automation can open a new incident for that service.
+  * Correlating multiple rules into one incident records related symptoms, **not** confirmed common root cause.
+  * Live PostgreSQL startup, migration execution, rollback, checksum mismatch, advisory-lock concurrency, and isolated constraint verification passed (`EV-023`, [evidence/phase7-postgresql/](evidence/phase7-postgresql/README.md)).
+  * The image bootstrap role (`chaospilot`) is a PostgreSQL superuser reserved for migrations/administration only; Phase 7.3 must create a dedicated least-privilege Go application role (`NOSUPERUSER`, DML-only, no `schema_migrations` writes).
+* **Revisit Trigger:** When Phase 7.3 integrates Go PostgreSQL persistence (`pgx` or `database/sql`), defines `recovery_actions`, or introduces manual escalation resolution APIs.

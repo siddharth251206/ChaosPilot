@@ -1,0 +1,69 @@
+DO
+BEGIN
+CREATE FUNCTION
+INSERT 0 1
+ assert_fails 
+--------------
+ 
+(1 row)
+
+NOTICE:  PASS [invalid status rejected] rejected as expected (SQLSTATE 23514)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+NOTICE:  PASS [RESOLVED without resolved_at rejected] rejected as expected (SQLSTATE 23514)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+NOTICE:  PASS [ESCALATED without escalation_reason rejected] rejected as expected (SQLSTATE 23514)
+NOTICE:  PASS [second unresolved incident for same service rejected] rejected as expected (SQLSTATE 23505)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+INSERT 0 1
+NOTICE:  PASS [ESCALATED incident still blocks new incident for same service] rejected as expected (SQLSTATE 23505)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+INSERT 0 1
+ assert_fails 
+--------------
+ 
+(1 row)
+
+NOTICE:  PASS [foreign key rejects unknown incident_id] rejected as expected (SQLSTATE 23503)
+NOTICE:  PASS [duplicate active episode for same rule in same incident rejected] rejected as expected (SQLSTATE 23505)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+INSERT 0 1
+UPDATE 1
+INSERT 0 1
+INSERT 0 1
+NOTICE:  PASS [duplicate source_anomaly_event_id rejected] rejected as expected (SQLSTATE 23505)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+UPDATE 1
+INSERT 0 1
+NOTICE:  PASS [non-object JSONB payload rejected] rejected as expected (SQLSTATE 23514)
+ assert_fails 
+--------------
+ 
+(1 row)
+
+DO
+NOTICE:  ALL PHASE 7.2 ISOLATED SCHEMA ASSERTIONS PASSED (rolling back test rows)
+ROLLBACK

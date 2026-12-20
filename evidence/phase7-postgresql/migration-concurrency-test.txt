@@ -1,0 +1,81 @@
+=== Launching 2 concurrent migrate.sh runners against chaospilot_conctest_phase72 ===
+START=2026-12-20T18:33:21.031Z END=2026-12-20T18:33:23.270Z RC1=0 RC2=0
+--- Runner 1 ---
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+CREATE TABLE
+NOTICE:  APPLY 0001 (0001_initial_incident_schema.sql)
+DO
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+INSERT 0 1
+COMMIT
+DO
+NOTICE:  APPLY 0002 (0002_slow_additive.sql)
+BEGIN
+ pg_sleep 
+----------
+ 
+(1 row)
+
+CREATE TABLE
+INSERT 0 1
+COMMIT
+ pg_advisory_unlock 
+--------------------
+ t
+(1 row)
+
+Migrations up to date (2 file(s) checked).
+--- Runner 2 ---
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+NOTICE:  relation "schema_migrations" already exists, skipping
+CREATE TABLE
+DO
+NOTICE:  SKIP 0001 (0001_initial_incident_schema.sql)
+NOTICE:  SKIP 0002 (0002_slow_additive.sql)
+DO
+ pg_advisory_unlock 
+--------------------
+ t
+(1 row)
+
+Migrations up to date (2 file(s) checked).
+--- Registry rows & tables ---
+ version |             filename             |          applied_at           
+---------+----------------------------------+-------------------------------
+ 0001    | 0001_initial_incident_schema.sql | 2026-12-20 18:33:21.666886+00
+ 0002    | 0002_slow_additive.sql           | 2026-12-20 18:33:21.693489+00
+(2 rows)
+
+ total_registry_rows 
+---------------------
+                   2
+(1 row)
+
+                List of relations
+ Schema |        Name        | Type  |   Owner    
+--------+--------------------+-------+------------
+ public | concurrency_probe  | table | chaospilot
+ public | incident_anomalies | table | chaospilot
+ public | incident_events    | table | chaospilot
+ public | incidents          | table | chaospilot
+ public | schema_migrations  | table | chaospilot
+(5 rows)
+

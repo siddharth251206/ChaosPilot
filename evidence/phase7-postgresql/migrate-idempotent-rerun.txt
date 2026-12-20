@@ -1,0 +1,15 @@
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+CREATE TABLE
+NOTICE:  relation "schema_migrations" already exists, skipping
+NOTICE:  SKIP 0001 (0001_initial_incident_schema.sql)
+DO
+ pg_advisory_unlock 
+--------------------
+ t
+(1 row)
+
+Migrations up to date (1 file(s) checked).

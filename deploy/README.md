@@ -11,6 +11,9 @@
 * `order-service` (`127.0.0.1:8081`) — Simulated order workload calling `http://toxiproxy:8666` (`CHAOSPILOT_PAYMENT_TIMEOUT=2s`), exposing `/healthz`, `/readyz`, `/metrics`, and `POST /orders`.
 * `chaospilot-api` (`127.0.0.1:8080`) — Control-plane API foundation (not instrumented with `/metrics` yet; excluded from Prometheus scrape targets).
 * `prometheus` (`127.0.0.1:9090`, image `prom/prometheus:v3.17.0`) — Scrapes `order-service:8081` and `payment-service:8082` on `/metrics` every `5s` (`scrape_timeout: 3s`) with read-only [prometheus.yml](file:///home/shset/projects/ChaosPilot/deploy/prometheus/prometheus.yml), named TSDB volume `prometheus-data`, retention `7d` / `1GB`, and admin/lifecycle APIs disabled. Prometheus does **not** depend on workload health so monitoring remains available during service failures.
+* `postgres` (internal network only — no published host port, image `postgres:17.12-alpine3.24`) — Persistent incident database (`postgres-data:/var/lib/postgresql/data`), credentials via gitignored `deploy/.env` (copy from `deploy/.env.example`), `pg_isready` healthcheck. `chaospilot-api` does **not** depend on PostgreSQL yet. Migrations and isolated verification live in [deploy/postgres/](postgres/README.md).
+
+> **Compose Env Note:** Running `docker compose -f deploy/compose.yaml config -q` without `deploy/.env` requires `--env-file deploy/.env.example` (or setting `POSTGRES_PASSWORD` in the environment) because `POSTGRES_PASSWORD` intentionally fails closed with no committed default. Existing non-DB containers can be started explicitly via `docker compose -f deploy/compose.yaml up -d payment-service toxiproxy order-service prometheus chaospilot-api`.
 
 > **MVP Sizing Note:** The `5s` scrape interval, `3s` scrape timeout, `7d` time retention, and `1GB` size retention are local MVP settings for interactive chaos experiments—not production sizing recommendations.
 

@@ -1,0 +1,11 @@
+                                     List of roles
+ Role name  |                         Attributes                         | Description 
+------------+------------------------------------------------------------+-------------
+ chaospilot | Superuser, Create role, Create DB, Replication, Bypass RLS | 
+
+      datname      |   owner    
+-------------------+------------
+ chaospilot        | chaospilot
+ chaospilot_verify | chaospilot
+(2 rows)
+

@@ -1,0 +1,115 @@
+                                         version                                          
+------------------------------------------------------------------------------------------
+ PostgreSQL 17.12 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+(1 row)
+
+ version |             filename             |                         checksum_sha256                          |          applied_at           
+---------+----------------------------------+------------------------------------------------------------------+-------------------------------
+ 0001    | 0001_initial_incident_schema.sql | 40154032b9914d9c29a9a67ecb5ed10e80c2767f5f7fa1389a6f888f382dd0a8 | 2026-12-20 18:23:05.724874+00
+(1 row)
+
+                                             List of relations
+ Schema |        Name        | Type  |   Owner    | Persistence | Access method |    Size    | Description 
+--------+--------------------+-------+------------+-------------+---------------+------------+-------------
+ public | incident_anomalies | table | chaospilot | permanent   | heap          | 8192 bytes | 
+ public | incident_events    | table | chaospilot | permanent   | heap          | 8192 bytes | 
+ public | incidents          | table | chaospilot | permanent   | heap          | 8192 bytes | 
+ public | schema_migrations  | table | chaospilot | permanent   | heap          | 16 kB      | 
+(4 rows)
+
+                                                                        List of relations
+ Schema |                        Name                         | Type  |   Owner    |       Table        | Persistence | Access method |    Size    | Description 
+--------+-----------------------------------------------------+-------+------------+--------------------+-------------+---------------+------------+-------------
+ public | incident_anomalies_clearing_event_id_key            | index | chaospilot | incident_anomalies | permanent   | btree         | 8192 bytes | 
+ public | incident_anomalies_incident_opened_at_idx           | index | chaospilot | incident_anomalies | permanent   | btree         | 8192 bytes | 
+ public | incident_anomalies_one_active_rule_per_incident_idx | index | chaospilot | incident_anomalies | permanent   | btree         | 8192 bytes | 
+ public | incident_anomalies_opening_event_id_key             | index | chaospilot | incident_anomalies | permanent   | btree         | 8192 bytes | 
+ public | incident_anomalies_pkey                             | index | chaospilot | incident_anomalies | permanent   | btree         | 8192 bytes | 
+ public | incident_events_incident_recorded_at_idx            | index | chaospilot | incident_events    | permanent   | btree         | 8192 bytes | 
+ public | incident_events_pkey                                | index | chaospilot | incident_events    | permanent   | btree         | 8192 bytes | 
+ public | incident_events_source_anomaly_event_id_key         | index | chaospilot | incident_events    | permanent   | btree         | 8192 bytes | 
+ public | incident_events_type_recorded_at_idx                | index | chaospilot | incident_events    | permanent   | btree         | 8192 bytes | 
+ public | incidents_one_unresolved_per_service_idx            | index | chaospilot | incidents          | permanent   | btree         | 8192 bytes | 
+ public | incidents_pkey                                      | index | chaospilot | incidents          | permanent   | btree         | 8192 bytes | 
+ public | incidents_service_opened_at_idx                     | index | chaospilot | incidents          | permanent   | btree         | 8192 bytes | 
+ public | incidents_status_opened_at_idx                      | index | chaospilot | incidents          | permanent   | btree         | 8192 bytes | 
+ public | schema_migrations_filename_key                      | index | chaospilot | schema_migrations  | permanent   | btree         | 16 kB      | 
+ public | schema_migrations_pkey                              | index | chaospilot | schema_migrations  | permanent   | btree         | 16 kB      | 
+(15 rows)
+
+                             Table "public.incidents"
+      Column       |           Type           | Collation | Nullable |   Default   
+-------------------+--------------------------+-----------+----------+-------------
+ incident_id       | text                     |           | not null | 
+ schema_version    | text                     |           | not null | '1.0'::text
+ service           | text                     |           | not null | 
+ status            | text                     |           | not null | 
+ opened_at         | timestamp with time zone |           | not null | 
+ updated_at        | timestamp with time zone |           | not null | 
+ resolved_at       | timestamp with time zone |           |          | 
+ escalated_at      | timestamp with time zone |           |          | 
+ escalation_reason | text                     |           |          | 
+ version           | integer                  |           | not null | 1
+Indexes:
+    "incidents_pkey" PRIMARY KEY, btree (incident_id)
+    "incidents_one_unresolved_per_service_idx" UNIQUE, btree (service) WHERE status <> 'RESOLVED'::text
+    "incidents_service_opened_at_idx" btree (service, opened_at DESC)
+    "incidents_status_opened_at_idx" btree (status, opened_at DESC)
+Check constraints:
+    "incidents_id_format_chk" CHECK (incident_id ~ '^inc-[0-9a-zA-Z_-]{8,128}$'::text)
+    "incidents_lifecycle_fields_chk" CHECK (status = 'RESOLVED'::text AND resolved_at IS NOT NULL AND resolved_at >= opened_at AND resolved_at <= updated_at AND escalated_at IS NULL AND escalation_reason IS NULL OR status = 'ESCALATED'::text AND escalated_at IS NOT NULL AND escalated_at >= opened_at AND escalated_at <= updated_at AND escalation_reason IS NOT NULL AND char_length(escalation_reason) >= 1 AND char_length(escalation_reason) <= 512 AND btrim(escalation_reason) = escalation_reason AND resolved_at IS NULL OR (status = ANY (ARRAY['OPEN'::text, 'INVESTIGATING'::text, 'RECOVERY_PENDING'::text, 'RECOVERING'::text, 'VERIFYING'::text])) AND resolved_at IS NULL AND escalated_at IS NULL AND escalation_reason IS NULL)
+    "incidents_schema_version_chk" CHECK (schema_version = '1.0'::text)
+    "incidents_service_chk" CHECK (char_length(service) >= 1 AND char_length(service) <= 128 AND btrim(service) = service)
+    "incidents_status_chk" CHECK (status = ANY (ARRAY['OPEN'::text, 'INVESTIGATING'::text, 'RECOVERY_PENDING'::text, 'RECOVERING'::text, 'VERIFYING'::text, 'RESOLVED'::text, 'ESCALATED'::text]))
+    "incidents_updated_after_opened_chk" CHECK (updated_at >= opened_at)
+    "incidents_version_positive_chk" CHECK (version >= 1)
+Referenced by:
+    TABLE "incident_anomalies" CONSTRAINT "incident_anomalies_incident_id_fkey" FOREIGN KEY (incident_id) REFERENCES incidents(incident_id) ON DELETE RESTRICT
+    TABLE "incident_events" CONSTRAINT "incident_events_incident_id_fkey" FOREIGN KEY (incident_id) REFERENCES incidents(incident_id) ON DELETE RESTRICT
+
+                                          Table "public.incident_anomalies"
+      Column       |           Type           | Collation | Nullable |                    Default                     
+-------------------+--------------------------+-----------+----------+------------------------------------------------
+ id                | bigint                   |           | not null | nextval('incident_anomalies_id_seq'::regclass)
+ incident_id       | text                     |           | not null | 
+ rule_id           | text                     |           | not null | 
+ opening_event_id  | text                     |           | not null | 
+ clearing_event_id | text                     |           |          | 
+ opened_at         | timestamp with time zone |           | not null | 
+ cleared_at        | timestamp with time zone |           |          | 
+Indexes:
+    "incident_anomalies_pkey" PRIMARY KEY, btree (id)
+    "incident_anomalies_clearing_event_id_key" UNIQUE CONSTRAINT, btree (clearing_event_id)
+    "incident_anomalies_incident_opened_at_idx" btree (incident_id, opened_at)
+    "incident_anomalies_one_active_rule_per_incident_idx" UNIQUE, btree (incident_id, rule_id) WHERE cleared_at IS NULL
+    "incident_anomalies_opening_event_id_key" UNIQUE CONSTRAINT, btree (opening_event_id)
+Check constraints:
+    "incident_anomalies_clearing_consistency_chk" CHECK (clearing_event_id IS NULL AND cleared_at IS NULL OR clearing_event_id IS NOT NULL AND cleared_at IS NOT NULL AND cleared_at >= opened_at AND clearing_event_id <> opening_event_id)
+    "incident_anomalies_clearing_event_id_chk" CHECK (clearing_event_id IS NULL OR clearing_event_id ~ '^anom-[0-9a-f]{64}$'::text)
+    "incident_anomalies_opening_event_id_chk" CHECK (opening_event_id ~ '^anom-[0-9a-f]{64}$'::text)
+    "incident_anomalies_rule_id_chk" CHECK (rule_id = ANY (ARRAY['availability'::text, 'http_error_ratio_5xx'::text, 'http_p95_latency'::text]))
+Foreign-key constraints:
+    "incident_anomalies_incident_id_fkey" FOREIGN KEY (incident_id) REFERENCES incidents(incident_id) ON DELETE RESTRICT
+
+                           Table "public.incident_events"
+         Column          |           Type           | Collation | Nullable | Default 
+-------------------------+--------------------------+-----------+----------+---------
+ event_id                | text                     |           | not null | 
+ incident_id             | text                     |           | not null | 
+ event_type              | text                     |           | not null | 
+ source_anomaly_event_id | text                     |           |          | 
+ recorded_at             | timestamp with time zone |           | not null | 
+ payload                 | jsonb                    |           | not null | 
+Indexes:
+    "incident_events_pkey" PRIMARY KEY, btree (event_id)
+    "incident_events_incident_recorded_at_idx" btree (incident_id, recorded_at, event_id)
+    "incident_events_source_anomaly_event_id_key" UNIQUE CONSTRAINT, btree (source_anomaly_event_id)
+    "incident_events_type_recorded_at_idx" btree (event_type, recorded_at DESC)
+Check constraints:
+    "incident_events_id_chk" CHECK (char_length(event_id) >= 1 AND char_length(event_id) <= 128 AND btrim(event_id) = event_id)
+    "incident_events_payload_object_chk" CHECK (jsonb_typeof(payload) = 'object'::text)
+    "incident_events_source_anomaly_id_chk" CHECK (source_anomaly_event_id IS NULL OR source_anomaly_event_id ~ '^anom-[0-9a-f]{64}$'::text)
+    "incident_events_type_chk" CHECK (char_length(event_type) >= 1 AND char_length(event_type) <= 64 AND btrim(event_type) = event_type)
+Foreign-key constraints:
+    "incident_events_incident_id_fkey" FOREIGN KEY (incident_id) REFERENCES incidents(incident_id) ON DELETE RESTRICT
+

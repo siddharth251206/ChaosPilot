@@ -1,0 +1,17 @@
+=== Re-run with tampered copy of applied 0001 ===
+ pg_advisory_lock 
+------------------
+ 
+(1 row)
+
+CREATE TABLE
+NOTICE:  relation "schema_migrations" already exists, skipping
+ERROR:  Migration checksum mismatch for 0001 (0001_initial_incident_schema.sql): recorded 40154032b9914d9c29a9a67ecb5ed10e80c2767f5f7fa1389a6f888f382dd0a8, file 413108e9f29481c09c8140b1a7f66e47b1c9b1a96a73cd9d95bafe2394655d17
+CONTEXT:  PL/pgSQL function inline_code_block line 13 at RAISE
+EXIT_CODE=3
+=== Registry checksum unchanged ===
+ version |             filename             |                         checksum_sha256                          
+---------+----------------------------------+------------------------------------------------------------------
+ 0001    | 0001_initial_incident_schema.sql | 40154032b9914d9c29a9a67ecb5ed10e80c2767f5f7fa1389a6f888f382dd0a8
+(1 row)
+
