@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharth251206/ChaosPilot/contracts/anomaly-event.v1.schema.json",
+  "title": "ChaosPilot Anomaly Event (v1.0)",
+  "description": "Versioned representation of a single confirmed detection.TransitionEvent emitted by the Go control-plane anomaly detector.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "type",
+    "service",
+    "rule_id",
+    "first_observed_at",
+    "confirmed_at",
+    "threshold",
+    "unit",
+    "consecutive_count",
+    "reason"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "description": "Explicit contract schema version."
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$",
+      "description": "Deterministic SHA-256 identity derived from canonical (schema_version, type, service, rule_id, first_observed_at_utc, confirmed_at_utc)."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "anomaly_opened",
+        "anomaly_cleared"
+      ],
+      "description": "Rule transition type emitted by detection.StatefulDetector."
+    },
+    "service": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Monitored service name."
+    },
+    "rule_id": {
+      "type": "string",
+      "enum": [
+        "availability",
+        "http_error_ratio_5xx",
+        "http_p95_latency"
+      ],
+      "description": "Deterministic evaluation rule identifier."
+    },
+    "first_observed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano timestamp of the first consecutive observation in the transition streak."
+    },
+    "confirmed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano timestamp when the transition reached consecutive_count. Must be >= first_observed_at."
+    },
+    "observed": {
+      "type": "number",
+      "description": "Optional finite numeric measurement observed at confirmation time (omitted when absent; never NaN or Infinity)."
+    },
+    "threshold": {
+      "type": "number",
+      "description": "Finite configured rule threshold evaluated for this transition."
+    },
+    "unit": {
+      "type": "string",
+      "enum": [
+        "bool_0_1",
+        "ratio_0_1",
+        "seconds"
+      ],
+      "description": "Measurement unit matching rule_id (availability=bool_0_1, http_error_ratio_5xx=ratio_0_1, http_p95_latency=seconds)."
+    },
+    "consecutive_count": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Number of consecutive qualifying observations that confirmed this transition."
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Machine-readable evaluation reason code."
+    },
+    "message": {
+      "type": "string",
+      "maxLength": 512,
+      "description": "Optional human-readable transition summary."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "rule_id": { "const": "availability" } }, "required": ["rule_id"] },
+      "then": { "properties": { "unit": { "const": "bool_0_1" } } }
+    },
+    {
+      "if": { "properties": { "rule_id": { "const": "http_error_ratio_5xx" } }, "required": ["rule_id"] },
+      "then": { "properties": { "unit": { "const": "ratio_0_1" } } }
+    },
+    {
+      "if": { "properties": { "rule_id": { "const": "http_p95_latency" } }, "required": ["rule_id"] },
+      "then": { "properties": { "unit": { "const": "seconds" } } }
+    }
+  ]
+}

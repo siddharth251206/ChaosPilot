@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharth251206/ChaosPilot/contracts/incident.v1.schema.json",
+  "title": "ChaosPilot Incident (v1.0)",
+  "description": "Versioned domain contract for a control-plane incident managed by the deterministic Go lifecycle state machine. Root-cause diagnosis and confidence are intentionally excluded until investigation contracts are introduced.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "service",
+    "status",
+    "opened_at",
+    "updated_at",
+    "trigger_event_ids",
+    "version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "description": "Explicit contract schema version."
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$",
+      "description": "Unique incident identifier."
+    },
+    "service": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Primary affected service name."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "OPEN",
+        "INVESTIGATING",
+        "RECOVERY_PENDING",
+        "RECOVERING",
+        "VERIFYING",
+        "RESOLVED",
+        "ESCALATED"
+      ],
+      "description": "Current lifecycle state. ESCALATED halts automation and does NOT imply resolution."
+    },
+    "opened_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano timestamp when the incident entered OPEN."
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano timestamp of the most recent legal lifecycle transition. Must be >= opened_at."
+    },
+    "resolved_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano timestamp when the incident entered RESOLVED after verification. Present iff status == RESOLVED."
+    },
+    "escalated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC RFC3339Nano timestamp when automation was halted and the incident entered ESCALATED. Present iff status == ESCALATED."
+    },
+    "escalation_reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Explicit reason automation halted. Present iff status == ESCALATED."
+    },
+    "trigger_event_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^anom-[0-9a-f]{64}$"
+      },
+      "description": "Deterministic event_id references of the anomaly_opened event(s) attached to this incident."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Monotonically increasing lifecycle revision counter for future optimistic concurrency."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "RESOLVED" } },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["resolved_at"],
+        "not": {
+          "anyOf": [
+            { "required": ["escalated_at"] },
+            { "required": ["escalation_reason"] }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "status": { "const": "ESCALATED" } },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["escalated_at", "escalation_reason"],
+        "not": { "required": ["resolved_at"] }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "OPEN",
+              "INVESTIGATING",
+              "RECOVERY_PENDING",
+              "RECOVERING",
+              "VERIFYING"
+            ]
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            { "required": ["resolved_at"] },
+            { "required": ["escalated_at"] },
+            { "required": ["escalation_reason"] }
+          ]
+        }
+      }
+    }
+  ]
+}

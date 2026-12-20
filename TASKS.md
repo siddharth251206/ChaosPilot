@@ -42,7 +42,7 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 
 **Objective:** Build the Go control-plane service that detects abnormal behavior and manages incident lifecycles in PostgreSQL.
 
-* [ ] Define initial contracts in `contracts/` for anomaly events, incidents, and evidence snapshots.
+* [ ] Define initial contracts in `contracts/` for anomaly events, incidents, and evidence snapshots. *(Anomaly event and incident v1.0 schemas + `internal/incident` domain model complete in Phase 7.1; evidence snapshot schema pending.)*
 * [ ] Add PostgreSQL to `deploy/` Compose stack with schema migrations for `incidents`, `incident_events`, and `recovery_actions`.
 * [x] Build Go telemetry collector & deterministic anomaly detector in `services/` (rolling-window error-rate / p95 latency / health-check rules with hysteresis). *(Phase 6 detection foundation live-verified across latency [Exp 010], timeout multi-rule [Exp 011], and disconnect [Exp 012]; `contracts/`, PostgreSQL persistence, and incident grouping remain pending — Milestone 2 is not yet complete.)*
 * [ ] Build Go incident manager with explicit state machine (`OPEN` → `INVESTIGATING` → `RECOVERY_PENDING` → `RECOVERING` → `VERIFYING` → `RESOLVED` / `ESCALATED`) and HTTP API.

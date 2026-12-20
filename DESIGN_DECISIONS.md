@@ -341,3 +341,29 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Separate monitoring microservice:* Premature operational overhead before PostgreSQL or incident APIs exist.
 * **Trade-offs & Consequences:** Freshness validation prevents duplicate-scrape streak inflation, though it does not guarantee statistically independent rolling `[60s]` windows. Current HTTP error rule monitors `5xx` only (does not cover panics after committed non-`5xx` responses). Live fault verification of the running loop is deferred to Phase 6.6.
 * **Revisit Trigger:** When adding PostgreSQL incident persistence, multi-target-per-service aggregation, or Prometheus alert rules.
+
+---
+
+## ADR-020: Versioned Incident Contracts, Deterministic Lifecycle State Machine, and Idempotent Event Identity
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Experiments 010–012 (`EV-019`–`EV-021`) proved that `services/api/internal/monitoring` detects latency, timeout, and disconnect faults live. Notably, Experiment 011 (`EV-020`) showed a single `3000 ms` downstream delay triggering two independent rule openings (`http_p95_latency` and `http_error_ratio_5xx`) `5.002 s` apart on `order-service`. Before adding PostgreSQL persistence, HTTP APIs, or Python AI investigation agents, ChaosPilot needs explicit cross-language contracts (`contracts/`), collision-resistant event identity for idempotent ingestion, and a pure deterministic lifecycle state machine.
+* **Decision:**
+  * Add JSON Schema Draft 2020-12 contracts under `contracts/`: [anomaly-event.v1.schema.json](contracts/anomaly-event.v1.schema.json) (mirroring `detection.TransitionEvent` with `schema_version: "1.0"` and `additionalProperties: false`) and [incident.v1.schema.json](contracts/incident.v1.schema.json) (excluding fabricated root-cause or confidence fields until Milestone 3).
+  * Derive deterministic `event_id` using unambiguous length-prefixed framing (`"<byte_len>:<value>,"`) hashed with SHA-256 over `(schema_version, type, service, rule_id, first_observed_at_utc_rfc3339nano, confirmed_at_utc_rfc3339nano)`, excluding floating-point `observed` and prose `message` so reprocessing/timezone variations produce the same ID while distinct episodes produce distinct IDs. Future storage layers must detect and reject conflicting payloads sharing an `event_id`.
+  * Implement `services/api/internal/incident` using the Go standard library only: immutable pure `Transition(inc, to, at, reason)` returning a new `Incident` + `TransitionRecord` (never mutating input on success or error), legal graph `OPEN → INVESTIGATING → RECOVERY_PENDING → RECOVERING → VERIFYING → RESOLVED`, and `ESCALATED` reachable from every non-terminal state with a mandatory non-empty reason.
+  * Define `ESCALATED` explicitly as **automation halted for human intervention — NOT proven resolved** (`resolved_at` forbidden). Both `RESOLVED` and `ESCALATED` reject further automated transitions.
+  * Keep telemetry rule transitions strictly separate from incident lifecycle transitions: `anomaly_cleared` cannot open an incident or transition an incident directly to `RESOLVED`.
+  * **Provisional future correlation strategy (design only — not yet implemented):** In the single-target MVP, correlate contemporaneous `anomaly_opened` events affecting the same service into an existing unresolved incident (`OPEN`..`VERIFYING`). Correlation records **related symptoms, not confirmed common root cause** (confirming root cause belongs to investigation).
+* **Alternatives Considered:**
+  * *Random UUIDs for `event_id`:* Breaks idempotent replay/ingestion because reprocessing the same transition generates a duplicate record.
+  * *Include `observed` / `message` in `event_id` hash:* Risks spurious ID drift from minor float formatting or prose rewording.
+  * *Allow `anomaly_cleared` to close incidents directly:* Risks prematurely declaring incidents resolved during flaky or unverified recovery before post-action SLO verification.
+  * *Add PostgreSQL, ORMs, or incident grouping in the same step:* Conflates domain invariants with persistence mechanics; pure unit-tested domain rules are simpler to verify first.
+* **Trade-offs & Consequences:**
+  * Legal lifecycle transitions enforce **ordering only** and do not by themselves prove post-action verification executed.
+  * Go validation mirrors JSON Schema strictly via standard-library checks without embedding a third-party JSON Schema validator engine (`json.load` verifies JSON syntax only).
+  * Same-service correlation can occasionally group two truly independent simultaneous faults on the same service into one incident (acceptable trade-off vs. duplicate alert storms in the single-target MVP; revisit when multi-hop tracing or topology correlation arrives).
+  * No persistence, HTTP endpoints, evidence-snapshot schema, or correlation execution exists yet.
+* **Revisit Trigger:** When Phase 7.2 introduces PostgreSQL schema migrations/persistence, when Milestone 3 adds RCA/evidence-snapshot contracts, or when multi-service topology correlation is needed.
