@@ -80,6 +80,15 @@ services:
       CHAOSPILOT_TELEMETRY_WINDOW: "60s"
       CHAOSPILOT_TELEMETRY_MAX_SAMPLE_AGE: "15s"
       CHAOSPILOT_TELEMETRY_COLLECTION_TIMEOUT: "10s"
+      # Incident persistence stays disabled until the least-privilege app role is provisioned
+      # (see deploy/postgres/README.md). Never pass the bootstrap superuser 'chaospilot' here.
+      CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED: "${CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED:-false}"
+      CHAOSPILOT_DB_HOST: "${CHAOSPILOT_DB_HOST:-postgres}"
+      CHAOSPILOT_DB_PORT: "${CHAOSPILOT_DB_PORT:-5432}"
+      CHAOSPILOT_DB_NAME: "${CHAOSPILOT_DB_NAME:-chaospilot}"
+      CHAOSPILOT_DB_APP_USER: "${CHAOSPILOT_DB_APP_USER:-}"
+      CHAOSPILOT_DB_APP_PASSWORD: "${CHAOSPILOT_DB_APP_PASSWORD:-}"
+      CHAOSPILOT_DB_SSLMODE: "${CHAOSPILOT_DB_SSLMODE:-disable}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 5s

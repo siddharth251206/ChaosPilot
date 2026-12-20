@@ -30,6 +30,12 @@ Configuration is loaded from environment variables at startup:
 | `CHAOSPILOT_SHUTDOWN_TIMEOUT` | `10s` | Positive Go duration (e.g. `5s`, `30s`) | Maximum time allowed for graceful shutdown before exiting. |
 | `CHAOSPILOT_PROMETHEUS_BASE_URL` | `http://127.0.0.1:9090` | `http`/`https` base URL (no query/fragment) | Prometheus endpoint used by `internal/prometheus` (`http://prometheus:9090` in Compose). Does **not** affect `/readyz`. |
 | `CHAOSPILOT_PROMETHEUS_TIMEOUT` | `3s` | Positive Go duration | Per-query outbound timeout for Prometheus instant queries. |
+| `CHAOSPILOT_MONITOR_ENABLED` | `false` | `true` / `false` | Enables the periodic monitoring loop (`true` in Compose). |
+| `CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED` | `false` | `true` / `false` | Enables PostgreSQL incident persistence & startup reconciliation (requires `CHAOSPILOT_MONITOR_ENABLED=true`). Fails explicitly if DB is unreachable at boot. Does **not** alter `/healthz` or `/readyz` semantics. |
+| `CHAOSPILOT_DB_HOST` / `PORT` / `NAME` / `SSLMODE` | `postgres` / `5432` / `chaospilot` / `disable` | Non-empty host/db, port `1..65535` | PostgreSQL connection parameters when persistence is enabled. |
+| `CHAOSPILOT_DB_APP_USER` / `CHAOSPILOT_DB_APP_PASSWORD` | *(none)* | Required when enabled; rejects `chaospilot` | Restricted least-privilege application role credentials (bootstrap superuser explicitly rejected). |
+| `CHAOSPILOT_DB_MAX_CONNS` / `CONNECT_TIMEOUT` / `QUERY_TIMEOUT` | `5` / `5s` / `5s` | Int `>= 1`, positive durations | Provisional bounded `pgxpool` sizing and timeouts. |
+| `CHAOSPILOT_MONITOR_MAX_PENDING_BATCH` | `64` | Int `>= 1` | Bounded FIFO pending-transition batch retained across transient DB outages. |
 
 ---
 

@@ -9,11 +9,13 @@ import (
 	"syscall"
 
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/config"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/detection"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/logging"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/monitoring"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/prometheus"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/server"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/storage/postgres"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/telemetry"
 )
 
@@ -52,10 +54,12 @@ func run(ctx context.Context, logOut io.Writer) error {
 		"prometheus_base_url", cfg.PrometheusBaseURL,
 		"prometheus_timeout", cfg.PrometheusTimeout.String(),
 		"monitor_enabled", cfg.MonitorEnabled,
+		"incident_persistence_enabled", cfg.IncidentPersistenceEnabled,
 	)
 
 	var (
 		promClient *prometheus.Client
+		pgDB       *postgres.DB
 		monDone    chan struct{}
 	)
 	if cfg.MonitorEnabled {
@@ -95,12 +99,59 @@ func run(ctx context.Context, logOut io.Writer) error {
 			return fmt.Errorf("create stateful detector: %w", err)
 		}
 
-		runner, err := monitoring.New(collector, evaluator, detector, monitoring.Config{
-			Interval:     cfg.MonitorInterval,
-			MaxSampleAge: cfg.TelemetryMaxSampleAge,
-			Logger:       logger,
-		})
+		monCfg := monitoring.Config{
+			Interval:        cfg.MonitorInterval,
+			MaxSampleAge:    cfg.TelemetryMaxSampleAge,
+			MaxPendingBatch: cfg.MonitorMaxPendingBatch,
+			Logger:          logger,
+		}
+
+		if cfg.IncidentPersistenceEnabled {
+			dsn := postgres.BuildDSN(cfg.DBHost, cfg.DBPort, cfg.DBName, cfg.DBUser, cfg.DBPassword, cfg.DBSSLMode)
+			pgDB, err = postgres.Open(ctx, postgres.Config{
+				DSN:            dsn,
+				MaxConns:       cfg.DBMaxConns,
+				ConnectTimeout: cfg.DBConnectTimeout,
+				QueryTimeout:   cfg.DBQueryTimeout,
+			})
+			if err != nil {
+				// Fail explicitly rather than silently downgrading enabled persistence into log-only mode.
+				logger.Error("incident persistence database connection failed",
+					"db_host", cfg.DBHost,
+					"db_name", cfg.DBName,
+					"db_user", cfg.DBUser,
+					"error", err.Error(),
+				)
+				return fmt.Errorf("open incident persistence database: %w", err)
+			}
+			logger.Info("incident persistence connected",
+				"db_host", cfg.DBHost,
+				"db_port", cfg.DBPort,
+				"db_name", cfg.DBName,
+				"db_user", cfg.DBUser,
+				"db_max_conns", cfg.DBMaxConns,
+			)
+
+			repo, err := postgres.NewRepository(pgDB)
+			if err != nil {
+				pgDB.Close()
+				return fmt.Errorf("create incident repository: %w", err)
+			}
+			coord, err := coordinator.New(repo, coordinator.Config{})
+			if err != nil {
+				pgDB.Close()
+				return fmt.Errorf("create incident coordinator: %w", err)
+			}
+			monCfg.Processor = coord
+			monCfg.EpisodeLister = repo
+			monCfg.StateRestorer = detector
+		}
+
+		runner, err := monitoring.New(collector, evaluator, detector, monCfg)
 		if err != nil {
+			if pgDB != nil {
+				pgDB.Close()
+			}
 			return fmt.Errorf("create monitoring runner: %w", err)
 		}
 
@@ -119,6 +170,9 @@ func run(ctx context.Context, logOut io.Writer) error {
 		Logger:          logger,
 	})
 	if err != nil {
+		if pgDB != nil {
+			pgDB.Close()
+		}
 		return fmt.Errorf("create server: %w", err)
 	}
 
@@ -132,6 +186,12 @@ func run(ctx context.Context, logOut io.Writer) error {
 		case <-waitCtx.Done():
 			logger.Warn("monitoring loop did not stop before shutdown timeout")
 		}
+	}
+
+	// Close PostgreSQL pool only after the monitoring loop has stopped.
+	if pgDB != nil {
+		pgDB.Close()
+		logger.Info("incident persistence pool closed")
 	}
 
 	if serveErr != nil {

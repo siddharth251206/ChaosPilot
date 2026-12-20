@@ -28,6 +28,15 @@ const (
 	DefaultDetectConsecutiveBreaches  = 3
 	DefaultDetectConsecutiveRecover   = 3
 	DefaultDetectMaxObservationGap    = 15 * time.Second
+	DefaultIncidentPersistenceEnabled = false
+	DefaultDBHost                     = "postgres"
+	DefaultDBPort                     = "5432"
+	DefaultDBName                     = "chaospilot"
+	DefaultDBSSLMode                  = "disable"
+	DefaultDBMaxConns                 = int32(5)
+	DefaultDBConnectTimeout           = 5 * time.Second
+	DefaultDBQueryTimeout             = 5 * time.Second
+	DefaultMonitorMaxPendingBatch     = 64
 )
 
 // Config holds immutable runtime configuration for the ChaosPilot API service.
@@ -50,6 +59,17 @@ type Config struct {
 	DetectConsecutiveBreaches  int
 	DetectConsecutiveRecover   int
 	DetectMaxObservationGap    time.Duration
+	IncidentPersistenceEnabled bool
+	DBHost                     string
+	DBPort                     string
+	DBName                     string
+	DBUser                     string
+	DBPassword                 string
+	DBSSLMode                  string
+	DBMaxConns                 int32
+	DBConnectTimeout           time.Duration
+	DBQueryTimeout             time.Duration
+	MonitorMaxPendingBatch     int
 }
 
 // Load reads service configuration from process environment variables.
@@ -82,6 +102,15 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		DetectConsecutiveBreaches:  DefaultDetectConsecutiveBreaches,
 		DetectConsecutiveRecover:   DefaultDetectConsecutiveRecover,
 		DetectMaxObservationGap:    DefaultDetectMaxObservationGap,
+		IncidentPersistenceEnabled: DefaultIncidentPersistenceEnabled,
+		DBHost:                     DefaultDBHost,
+		DBPort:                     DefaultDBPort,
+		DBName:                     DefaultDBName,
+		DBSSLMode:                  DefaultDBSSLMode,
+		DBMaxConns:                 DefaultDBMaxConns,
+		DBConnectTimeout:           DefaultDBConnectTimeout,
+		DBQueryTimeout:             DefaultDBQueryTimeout,
+		MonitorMaxPendingBatch:     DefaultMonitorMaxPendingBatch,
 	}
 
 	if val, ok := lookup("CHAOSPILOT_LISTEN_ADDR"); ok {
@@ -184,6 +213,70 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if err := parsePositiveInt(lookup, "CHAOSPILOT_DETECT_CONSECUTIVE_RECOVERIES", &cfg.DetectConsecutiveRecover); err != nil {
 		return Config{}, err
+	}
+
+	if val, ok := lookup("CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(val))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED %q: %w", val, err)
+		}
+		cfg.IncidentPersistenceEnabled = b
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_HOST"); ok {
+		cfg.DBHost = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_PORT"); ok {
+		cfg.DBPort = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_NAME"); ok {
+		cfg.DBName = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_APP_USER"); ok {
+		cfg.DBUser = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_APP_PASSWORD"); ok {
+		cfg.DBPassword = val
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_SSLMODE"); ok {
+		cfg.DBSSLMode = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_DB_MAX_CONNS"); ok {
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_DB_MAX_CONNS %q: must be an integer >= 1", val)
+		}
+		cfg.DBMaxConns = int32(n)
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_DB_CONNECT_TIMEOUT", &cfg.DBConnectTimeout); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_DB_QUERY_TIMEOUT", &cfg.DBQueryTimeout); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveInt(lookup, "CHAOSPILOT_MONITOR_MAX_PENDING_BATCH", &cfg.MonitorMaxPendingBatch); err != nil {
+		return Config{}, err
+	}
+
+	if cfg.IncidentPersistenceEnabled {
+		if !cfg.MonitorEnabled {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED requires CHAOSPILOT_MONITOR_ENABLED=true")
+		}
+		if cfg.DBHost == "" || cfg.DBName == "" {
+			return Config{}, fmt.Errorf("CHAOSPILOT_DB_HOST and CHAOSPILOT_DB_NAME must not be empty when persistence is enabled")
+		}
+		portNum, err := strconv.Atoi(cfg.DBPort)
+		if err != nil || portNum < 1 || portNum > 65535 {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_DB_PORT %q: must be 1..65535", cfg.DBPort)
+		}
+		if cfg.DBUser == "" {
+			return Config{}, fmt.Errorf("CHAOSPILOT_DB_APP_USER must be set when persistence is enabled")
+		}
+		if strings.EqualFold(cfg.DBUser, "chaospilot") {
+			return Config{}, fmt.Errorf("CHAOSPILOT_DB_APP_USER must not use the bootstrap superuser role %q", cfg.DBUser)
+		}
+		if cfg.DBPassword == "" {
+			return Config{}, fmt.Errorf("CHAOSPILOT_DB_APP_PASSWORD must be set when persistence is enabled")
+		}
 	}
 
 	return cfg, nil

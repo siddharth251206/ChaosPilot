@@ -114,3 +114,32 @@ docker run --rm --network chaospilot_default \
 
 rm -f "$TEST_ENV" /tmp/chaospilot-pg.test
 ```
+
+## Enabling Live Incident Persistence on `chaospilot-api` (Manual Developer Steps)
+
+1. Provision the restricted least-privilege role on the main `chaospilot` database (ensure `CHAOSPILOT_DB_APP_USER` and `CHAOSPILOT_DB_APP_PASSWORD` are set in untracked `deploy/.env` — **never** use `chaospilot`):
+
+```bash
+set -a && source deploy/.env && set +a
+./deploy/postgres/provision-app-role.sh --database chaospilot
+./deploy/postgres/provision-app-role.sh --database chaospilot --audit
+```
+
+2. Add `CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED=true` to `deploy/.env`.
+3. Rebuild and recreate **only** `chaospilot-api` (does not restart `postgres`, `prometheus`, `toxiproxy`, or workload containers):
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build --no-deps chaospilot-api
+docker logs --tail 40 chaospilot-chaospilot-api-1
+```
+
+4. Inspect persisted incident records safely (no credentials printed):
+
+```bash
+docker compose -f deploy/compose.yaml exec -T postgres sh -eu -c '
+  psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "SELECT incident_id, service, status, version, opened_at, updated_at FROM incidents ORDER BY opened_at DESC;" \
+    -c "SELECT incident_id, rule_id, opening_event_id, clearing_event_id, opened_at, cleared_at FROM incident_anomalies ORDER BY opened_at DESC;" \
+    -c "SELECT event_id, incident_id, event_type, recorded_at FROM incident_events ORDER BY recorded_at DESC LIMIT 20;"
+'
+```

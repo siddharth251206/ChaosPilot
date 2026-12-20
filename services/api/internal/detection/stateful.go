@@ -309,6 +309,62 @@ func (d *StatefulDetector) Process(eval Evaluation) ([]TransitionEvent, error) {
 	return events, nil
 }
 
+// ActiveEpisodeRestore describes one persisted uncleared anomaly episode restored during startup reconciliation.
+type ActiveEpisodeRestore struct {
+	Service  string
+	RuleID   RuleID
+	OpenedAt time.Time
+}
+
+// RestoreActiveEpisodes atomically restores persisted active anomaly episodes into the detector
+// without emitting opening events. Validates all inputs before mutating state.
+// Resets pending breach and recovery streaks so fresh consecutive recovery observations are required.
+func (d *StatefulDetector) RestoreActiveEpisodes(episodes []ActiveEpisodeRestore) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	type key struct {
+		service string
+		ruleID  RuleID
+	}
+	seen := make(map[key]bool, len(episodes))
+	for _, ep := range episodes {
+		if !d.serviceSet[ep.Service] {
+			return fmt.Errorf("%w: unexpected service %q in restore", ErrInvalidEvaluation, ep.Service)
+		}
+		if !isKnownRuleID(ep.RuleID) {
+			return fmt.Errorf("%w: unknown rule_id %q for service %q in restore", ErrInvalidEvaluation, ep.RuleID, ep.Service)
+		}
+		if ep.OpenedAt.IsZero() {
+			return fmt.Errorf("%w: zero opened_at for (%s, %s) in restore", ErrInvalidEvaluation, ep.Service, ep.RuleID)
+		}
+		k := key{service: ep.Service, ruleID: ep.RuleID}
+		if seen[k] {
+			return fmt.Errorf("%w: duplicate active episode (%s, %s) in restore", ErrInvalidEvaluation, ep.Service, ep.RuleID)
+		}
+		seen[k] = true
+	}
+
+	// Reset all pending streaks first; restore active episodes cleanly.
+	for _, svc := range d.services {
+		for _, rid := range orderedRuleIDs {
+			st := d.states[svc][rid]
+			st.State = StateInactive
+			st.StreakCount = 0
+			st.FirstStreakAt = time.Time{}
+			st.OpenedAt = time.Time{}
+		}
+	}
+	for _, ep := range episodes {
+		st := d.states[ep.Service][ep.RuleID]
+		st.State = StateActive
+		st.OpenedAt = ep.OpenedAt.UTC()
+		st.StreakCount = 0
+		st.FirstStreakAt = time.Time{}
+	}
+	return nil
+}
+
 // StateSnapshot returns a deep copy of all current per-(service, rule) tracking states.
 func (d *StatefulDetector) StateSnapshot() map[string]map[RuleID]RuleTrackingState {
 	d.mu.Lock()

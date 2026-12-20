@@ -456,3 +456,30 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Holding the pending batch blocks subsequent detector advancement during prolonged PostgreSQL outages (intentional backpressure trade-off favoring durability/order over silent loss).
   * Monitoring loop integration, durable queues, HTTP APIs, AI investigation, and recovery actions remain unimplemented.
 * **Revisit Trigger:** When Phase 7.4.2 wires the monitoring loop to `Coordinator`, or when multi-replica deployment / cross-service topology correlation is introduced.
+
+---
+
+## ADR-024: Live Monitoring Persistence Integration, Bounded Pending Batch, and Startup Reconciliation
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Phases 7.1–7.4.1 built the versioned contracts (`ADR-020`), PostgreSQL migrations (`ADR-021`), `pgx/v5` transactional repository (`ADR-022`), and deterministic coordinator (`ADR-023`). Phase 7.4.2 integrates them into `services/api/internal/monitoring` and `services/api/cmd/api` with opt-in activation so existing standalone log-only operation remains intact until the restricted application role is provisioned on the main database.
+* **Decision:**
+  * Add opt-in config (`CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED=false` default) requiring `CHAOSPILOT_MONITOR_ENABLED=true`, discrete `CHAOSPILOT_DB_*` variables, non-empty password, and explicitly **rejecting** bootstrap superuser `chaospilot`. When enabled, if PostgreSQL is unreachable at boot, `run()` **fails explicitly** rather than silently degrading into log-only mode.
+  * Keep `/healthz` (process liveness) and `/readyz` (HTTP server accepting traffic) independent of PostgreSQL health; surface persistence availability separately through structured logs (`incident persistence connected`, `persistence degraded`, `persistence resumed`, `persistence failed closed`). Close the `pgxpool` **after** the monitoring loop stops during graceful shutdown.
+  * Embed a bounded, ordered FIFO **pending-transition batch** (`DefaultMaxPendingBatch=64`) inside `monitoring.Runner` (no extra background goroutines or unbounded queues):
+    * Commit and pop each event independently in strict order.
+    * On transient `ErrStorageUnavailable` or context cancellation, retain the uncommitted head event with its original deterministic `event_id` and payload, **pause detector advancement**, and retry on subsequent monitoring ticks.
+    * On ambiguous DB outcomes (e.g., lost commit acknowledgement), retry with the original `event_id`; the coordinator/repository recognizes it as `OutcomeReplayed` without duplicate records or fake opening logs.
+    * On permanent rejections (`ErrRejected`, `ErrEventPayloadConflict`), invalid adapter data, or batch overflow, **fail closed** (pause detector, retain offending event, log actionable error) rather than discarding events or retrying forever.
+    * On `OutcomeBlockedEscalated`, log explicitly with `persisted=false` and pop the event (intentional automation exclusion so monitoring continues).
+  * **Startup reconciliation:** Before advancing the detector in persistence-enabled mode, call `ListActiveEpisodes()` and atomically invoke `StatefulDetector.RestoreActiveEpisodes(...)` (validates all inputs before mutating state, resets pending streaks, restores `StateActive` without emitting opening events). Uncleared episodes on `ESCALATED` incidents are restored as `StateActive` to prevent duplicate openings on restart; subsequent clears return `OutcomeBlockedEscalated` explicitly. Reconciliation failure pauses the detector and retries safely (never starting with empty state).
+* **Alternatives Considered:**
+  * *Silent fallback to log-only mode on DB outage:* Masks lost incidents during real outages.
+  * *Unbounded in-memory retry queue or separate retry goroutine:* Risks OOM during prolonged outages and out-of-order transition commits.
+  * *Durable local WAL/Kafka/Redis outbox:* Over-engineering for the single-instance MVP (`ARCHITECTURE.md` §3).
+* **Trade-offs & Consequences:**
+  * **Persistent deduplication ≠ guaranteed exactly-once delivery:** Deterministic `event_id`s + DB uniqueness guarantee at-most-once state mutation for events that reach PostgreSQL, even across retries and ack loss. However, a **remaining crash window** exists for transitions emitted in memory that have not yet committed to PostgreSQL before a hard process kill (or SIGKILL before shutdown completes); those events cannot be fabricated or recovered after restart.
+  * After restart, restored active anomalies require fresh underlying scrape observations and `3` consecutive recovery observations before clearing.
+  * `CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED` defaults to `false` in `deploy/compose.yaml` until the developer manually provisions `chaospilot_app` on the main database.
+* **Revisit Trigger:** When HTTP incident APIs, manual escalation workflows, AI investigation, or multi-replica deployments require durable outbox queues or external health reporting.
