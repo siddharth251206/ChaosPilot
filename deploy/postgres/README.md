@@ -70,3 +70,47 @@ docker compose -f deploy/compose.yaml exec -T postgres \
   sh -c 'psql -U "$POSTGRES_USER" -d chaospilot_verify -c "SELECT version FROM schema_migrations;" -c "\dt"'
 rm -rf "$TMP_MIG"
 ```
+
+## Least-Privilege Application Role (`provision-app-role.sh`)
+
+Run **after** migrations have created the tables. Never prints or commits passwords:
+
+```bash
+# Provision or rotate password (load CHAOSPILOT_DB_APP_PASSWORD from untracked deploy/.env)
+set -a && source deploy/.env && set +a
+./deploy/postgres/provision-app-role.sh --database chaospilot_verify
+
+# Audit effective privileges (including inherited PUBLIC grants)
+./deploy/postgres/provision-app-role.sh --database chaospilot_verify --audit
+```
+
+## Internal-Network Go Integration Tests (No Published DB Port)
+
+Use an untracked `0600` `--env-file` and discrete `CHAOSPILOT_TEST_PG*` variables so passwords are never placed on process `argv` and special characters (`@`, `:`, `/`, `?`, `#`, `%`, `&`) are safely encoded by `postgres.BuildDSN`:
+
+```bash
+# 1. Compile static Linux test binary
+(cd services/api && CGO_ENABLED=0 GOOS=linux go test -c -o /tmp/chaospilot-pg.test ./internal/storage/postgres)
+
+# 2. Write untracked mode-0600 env file (never commit; delete after test)
+TEST_ENV="$(mktemp)"
+chmod 600 "$TEST_ENV"
+{
+  printf 'CHAOSPILOT_RUN_LIVE_POSTGRES_TESTS=1\n'
+  printf 'CHAOSPILOT_TEST_PGHOST=postgres\n'
+  printf 'CHAOSPILOT_TEST_PGPORT=5432\n'
+  printf 'CHAOSPILOT_TEST_PGDATABASE=chaospilot_verify\n'
+  printf 'CHAOSPILOT_TEST_PGUSER=%s\n' "$CHAOSPILOT_DB_APP_USER"
+  printf 'CHAOSPILOT_TEST_PGPASSWORD=%s\n' "$CHAOSPILOT_DB_APP_PASSWORD"
+  printf 'CHAOSPILOT_TEST_PGSSLMODE=disable\n'
+} > "$TEST_ENV"
+
+# 3. Run inside Compose network chaospilot_default (no published DB port)
+docker run --rm --network chaospilot_default \
+  --env-file "$TEST_ENV" \
+  -v /tmp/chaospilot-pg.test:/pg.test:ro \
+  --entrypoint /pg.test \
+  postgres:17.12-alpine3.24 -test.v -test.run TestLivePostgresIncidentRepositorySuite
+
+rm -f "$TEST_ENV" /tmp/chaospilot-pg.test
+```

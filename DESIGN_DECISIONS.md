@@ -395,3 +395,27 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Live PostgreSQL startup, migration execution, rollback, checksum mismatch, advisory-lock concurrency, and isolated constraint verification passed (`EV-023`, [evidence/phase7-postgresql/](evidence/phase7-postgresql/README.md)).
   * The image bootstrap role (`chaospilot`) is a PostgreSQL superuser reserved for migrations/administration only; Phase 7.3 must create a dedicated least-privilege Go application role (`NOSUPERUSER`, DML-only, no `schema_migrations` writes).
 * **Revisit Trigger:** When Phase 7.3 integrates Go PostgreSQL persistence (`pgx` or `database/sql`), defines `recovery_actions`, or introduces manual escalation resolution APIs.
+
+---
+
+## ADR-022: `pgx/v5` Connection Pool, Transactional Incident Repository, Persistent Idempotency, and Least-Privilege Role
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Phase 7.2 (`ADR-021`, `c46786b`) delivered verified PostgreSQL `17.12` schema migrations and identified that the bootstrap `chaospilot` role holds superuser privileges. Phase 7.3 adds the Go persistence layer (`services/api/internal/storage/postgres/`) and least-privilege role provisioning before Phase 7.4 connects the monitoring loop and correlation policy.
+* **Decision:**
+  * Adopt **`github.com/jackc/pgx/v5 v5.13.0`** (`pgxpool`) for native PostgreSQL types (`JSONB`, `TIMESTAMPTZ`), explicit error codes (`pgconn.PgError`), and bounded connection pooling without introducing an ORM.
+  * Configure provisional bounded pool defaults (`MaxConns=5`, `MinConns=0`, `ConnectTimeout=5s`, `QueryTimeout=5s`, `MaxConnLifetime=30m`, `MaxConnIdleTime=5m`); keep DSN credentials redacted in all helpers/errors and keep `cmd/api` and `/readyz` decoupled from PostgreSQL until Phase 7.4.
+  * Provision a dedicated least-privilege application role via [deploy/postgres/provision-app-role.sh](deploy/postgres/provision-app-role.sh): `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, `REVOKE ALL ... FROM PUBLIC`, DML (`SELECT, INSERT, UPDATE`) on `incidents` and `incident_anomalies`, **append-only** (`SELECT, INSERT`) on `incident_events`, `USAGE, SELECT` on `incident_anomalies_id_seq`, and **zero** access to `schema_migrations`, `DELETE`, `TRUNCATE`, or DDL. Supports idempotent reruns, password rotation (via `ALTER ROLE`), and `--audit`.
+  * Implement narrow transactional operations in `IncidentRepository` (`CreateIncident`, `GetIncident`, `FindUnresolvedByService`, `AttachAnomaly`, `ClearAnomaly`, `TransitionIncident`, `GetAuditHistory`) using parameterized SQL exclusively and reusing `incident.Transition` directly (zero duplicated state-machine logic).
+  * **DB-level concurrent idempotency & conflict detection:** Store the full serialized `incident.AnomalyEvent` JSON inside `incident_events.payload` (`JSONB`) to preserve exact Go nanosecond timestamps (avoiding PostgreSQL microsecond truncation) and never recompute `event_id` from `TIMESTAMPTZ` columns. On replay (including concurrent `23505` races or version races on `AttachAnomaly`/`ClearAnomaly`), rollback and compare decoded domain structs: identical replay returns the original incident with `replayed=true` and **no** version bump; differing payload returns `ErrEventPayloadConflict`.
+  * **Optimistic concurrency & version semantics:** `CreateIncident` sets `version=1`. Non-replay `AttachAnomaly`, `ClearAnomaly`, and `TransitionIncident` increment `version = version + 1` guarded by `FOR UPDATE` + `WHERE version = $expected`. `AttachAnomaly`/`ClearAnomaly` advance `updated_at = GREATEST(updated_at, $eventConfirmedAtUTC)` so independent valid rule events never move `updated_at` backwards.
+* **Alternatives Considered:**
+  * *`database/sql` + `lib/pq`:* Less actively developed and lacks native `pgxpool`/`pgconn.PgError` ergonomics.
+  * *ORM (GORM/ent):* Obscures explicit SQL transaction boundaries, `FOR UPDATE` locks, partial unique index handling, and `GREATEST(...)` updates.
+  * *Process-local mutex for idempotency:* Fails across restarts or multiple replicas; PostgreSQL unique indexes remain the single source of truth.
+* **Trade-offs & Consequences:**
+  * `MaxConns=5` and `5s` timeouts are provisional single-instance MVP defaults (not load-tested production tuning).
+  * `ClearAnomaly` and `AttachAnomaly` reject mutations on `ESCALATED` incidents (`ErrConflict`), preserving the halt boundary until future manual escalation workflows exist.
+  * Live integration tests run inside `chaospilot_default` using a compiled static Go test binary so PostgreSQL stays internal-only (no published host port).
+* **Revisit Trigger:** When Phase 7.4 wires monitoring persistence and correlation policy, or when multi-replica scaling/load testing justifies tuning `MaxConns` and pool metrics.
