@@ -1,0 +1,1 @@
+{"payment-service":{"name":"payment-service","listen":"[::]:8666","upstream":"payment-service:8082","enabled":true,"Logger":{},"toxics":[]}}

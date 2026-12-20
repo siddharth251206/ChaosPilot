@@ -44,7 +44,7 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 
 * [ ] Define initial contracts in `contracts/` for anomaly events, incidents, and evidence snapshots.
 * [ ] Add PostgreSQL to `deploy/` Compose stack with schema migrations for `incidents`, `incident_events`, and `recovery_actions`.
-* [ ] Build Go telemetry collector & deterministic anomaly detector in `services/` (rolling-window error-rate / p95 latency / health-check rules with hysteresis).
+* [x] Build Go telemetry collector & deterministic anomaly detector in `services/` (rolling-window error-rate / p95 latency / health-check rules with hysteresis). *(Live-verified for latency detection in Experiment 010; PostgreSQL incident integration pending.)*
 * [ ] Build Go incident manager with explicit state machine (`OPEN` → `INVESTIGATING` → `RECOVERY_PENDING` → `RECOVERING` → `VERIFYING` → `RESOLVED` / `ESCALATED`) and HTTP API.
 * [ ] Write unit tests for anomaly rules, deduplication, and state-machine transitions, plus integration tests against PostgreSQL.
 

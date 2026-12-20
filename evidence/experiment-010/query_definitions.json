@@ -1,0 +1,17 @@
+{
+  "start": "2026-12-20T17:08:00Z",
+  "end": "2026-12-20T17:16:00Z",
+  "step": "5s",
+  "queries": {
+    "01_up": "up{job=~\"order-service|payment-service\"}",
+    "02_inbound_throughput_rps": "sum by (job, route) (rate(http_requests_total[60s]))",
+    "03_inbound_status_rates_rps": "sum by (job, route, code) (rate(http_requests_total[60s]))",
+    "04_http_5xx_error_ratio": "(sum by (job) (rate(http_requests_total{code=~\"5..\"}[60s])) or (0 * (sum by (job) (rate(http_requests_total[60s])) > 0))) / (sum by (job) (rate(http_requests_total[60s])) > 0)",
+    "05_inbound_avg_latency_sec": "sum by (job, route) (rate(http_request_duration_seconds_sum[60s])) / (sum by (job, route) (rate(http_request_duration_seconds_count[60s])) > 0)",
+    "06_inbound_p95_latency_sec": "histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket[60s])))",
+    "07_dependency_outcome_rates_rps": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total[60s]))",
+    "08_dependency_p95_latency_sec": "histogram_quantile(0.95, sum by (job, dependency, operation, le) (rate(dependency_request_duration_seconds_bucket[60s])))",
+    "09_raw_http_requests_total": "http_requests_total",
+    "10_raw_dependency_requests_total": "dependency_requests_total"
+  }
+}
