@@ -254,3 +254,23 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Expose a live `/query` HTTP endpoint for verification:* Adds attack surface; an opt-in Go test (`CHAOSPILOT_RUN_LIVE_PROMETHEUS_TESTS=1`) verifies live Prometheus cleanly.
 * **Trade-offs & Consequences:** Supports only instant-vector queries (`resultType == "vector"`); range queries (`matrix`), scalar results, and periodic polling are deferred until the telemetry collector milestone requires them.
 * **Revisit Trigger:** When Milestone 2 adds range queries for historical lookbacks or adopts a shared observability client across multiple Go control-plane services.
+
+---
+
+## ADR-016: Deterministic Read-Only Telemetry Collector with Explicit Validity Semantics
+
+* **Status:** Accepted
+* **Date:** 2026-12-19
+* **Context:** Before implementing anomaly detection or incident persistence in Milestone 2, `services/api` needs a deterministic, read-only layer that transforms raw Prometheus instant-vector responses into typed per-service snapshots with explicit units and missing/invalid data semantics.
+* **Decision:**
+  * Implement `services/api/internal/telemetry/` behind a minimal `Querier` interface (`Query(ctx, promQL, evalTime)`).
+  * Execute `7` grouped queries (`up`, `rate`, `increase`, `5xx`-only error ratio, `http` p95, `dependency` outcome rates, `dependency` p95) at one shared explicit `EvaluationTime` (default `60s` rolling window) with a bounded semaphore (`DefaultMaxConcurrency = 3`) and overall deadline (`DefaultCollectionTimeout = 10s`).
+  * Model every observation with explicit `MeasurementStatus` (`valid`, `missing`, `non_finite`, `query_error`, `ambiguous`, `invalid_domain`), explicit units (`bool_0_1`, `requests_per_second`, `requests_estimated`, `ratio_0_1`, `seconds`, `ops_per_second`), and snapshot completeness (`complete`, `partial`, `unavailable`).
+  * Escape configured service names via `regexp.QuoteMeta` before constructing PromQL matchers.
+  * Never coerce missing, non-finite, ambiguous, or domain-invalid values to `0`; never equate `up=1` with business health; never fabricate dependency availability from workload `up`.
+* **Alternatives Considered:**
+  * *One query per service per metric:* Multiplies Prometheus round-trips and creates unbounded goroutine growth as services are added.
+  * *Fail entire snapshot on one query error:* Drops usable healthy metrics during partial Prometheus issues; `SnapshotPartial` preserves valid observations alongside `query_error` entries.
+  * *Drop `increase()` or round it to `int64`:* Hides estimated floating-point extrapolation produced by Prometheus `increase()` over counter resets and scrape edges.
+* **Trade-offs & Consequences:** `EvaluationTime` aligns query evaluation instants across all `7` queries, **not** raw underlying scrape timestamps (freshness must be checked separately if needed). `increase()` produces extrapolated estimates, and classic histogram p95 remains bounded by bucket interpolation (`ADR-012`).
+* **Revisit Trigger:** When Milestone 2 adds anomaly detection rules, periodic polling, or additional monitored services/dependencies.

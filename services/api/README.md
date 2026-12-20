@@ -94,3 +94,13 @@ curl -i -X POST http://localhost:8080/healthz
 cd services/api
 CHAOSPILOT_RUN_LIVE_PROMETHEUS_TESTS=1 go test -v ./internal/prometheus -run TestLivePrometheusQueries
 ```
+
+## Opt-In Live Telemetry Collector Verification
+
+```bash
+# Optionally generate recent healthy traffic first from repo root:
+./scripts/generate-traffic.sh --count 30 --interval 0.5
+
+cd services/api
+CHAOSPILOT_RUN_LIVE_TELEMETRY_TESTS=1 go test -v ./internal/telemetry -run TestLiveTelemetrySnapshot
+```
