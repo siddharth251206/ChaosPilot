@@ -1,0 +1,126 @@
+{
+    "incidents": [
+        {
+            "status": "OPEN",
+            "service": "order-service",
+            "version": 4,
+            "opened_at": "2026-12-20T19:12:18.365982+00:00",
+            "updated_at": "2026-12-20T19:14:57.92939+00:00",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "resolved_at": null,
+            "escalated_at": null,
+            "schema_version": "1.0",
+            "escalation_reason": null
+        }
+    ],
+    "incident_events": [
+        {
+            "payload": {
+                "type": "anomaly_opened",
+                "unit": "seconds",
+                "reason": "latency_threshold_exceeded",
+                "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 2.063889 seconds exceeds threshold 0.500000 seconds",
+                "rule_id": "http_p95_latency",
+                "service": "order-service",
+                "event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+                "observed": 2.063888888888889,
+                "threshold": 0.5,
+                "confirmed_at": "2026-12-20T19:12:18.365982643Z",
+                "schema_version": "1.0",
+                "consecutive_count": 3,
+                "first_observed_at": "2026-12-20T19:12:08.420156635Z"
+            },
+            "event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+            "event_type": "anomaly_opened",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "recorded_at": "2026-12-20T19:12:18.365982+00:00",
+            "source_anomaly_event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a"
+        },
+        {
+            "payload": {
+                "type": "anomaly_opened",
+                "unit": "ratio_0_1",
+                "reason": "error_ratio_threshold_exceeded",
+                "message": "anomaly opened after 3 consecutive breaches: HTTP 5xx error ratio 0.254902 ratio_0_1 exceeds threshold 0.100000 ratio_0_1",
+                "rule_id": "http_error_ratio_5xx",
+                "service": "order-service",
+                "event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+                "observed": 0.2549019607843137,
+                "threshold": 0.1,
+                "confirmed_at": "2026-12-20T19:12:28.366253171Z",
+                "schema_version": "1.0",
+                "consecutive_count": 3,
+                "first_observed_at": "2026-12-20T19:12:18.365982643Z"
+            },
+            "event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+            "event_type": "anomaly_opened",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "recorded_at": "2026-12-20T19:12:28.366253+00:00",
+            "source_anomaly_event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6"
+        },
+        {
+            "payload": {
+                "type": "anomaly_cleared",
+                "unit": "seconds",
+                "reason": "ok",
+                "message": "anomaly cleared after 3 consecutive recovery observations",
+                "rule_id": "http_p95_latency",
+                "service": "order-service",
+                "event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+                "observed": 0.002463392857142857,
+                "threshold": 0.3,
+                "confirmed_at": "2026-12-20T19:14:57.929390308Z",
+                "schema_version": "1.0",
+                "consecutive_count": 3,
+                "first_observed_at": "2026-12-20T19:14:47.931179203Z"
+            },
+            "event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+            "event_type": "anomaly_cleared",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "recorded_at": "2026-12-20T19:14:57.92939+00:00",
+            "source_anomaly_event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29"
+        },
+        {
+            "payload": {
+                "type": "anomaly_cleared",
+                "unit": "ratio_0_1",
+                "reason": "ok",
+                "message": "anomaly cleared after 3 consecutive recovery observations",
+                "rule_id": "http_error_ratio_5xx",
+                "service": "order-service",
+                "event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+                "observed": 0,
+                "threshold": 0.05,
+                "confirmed_at": "2026-12-20T19:14:57.929390308Z",
+                "schema_version": "1.0",
+                "consecutive_count": 3,
+                "first_observed_at": "2026-12-20T19:14:47.931179203Z"
+            },
+            "event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+            "event_type": "anomaly_cleared",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "recorded_at": "2026-12-20T19:14:57.92939+00:00",
+            "source_anomaly_event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c"
+        }
+    ],
+    "incident_anomalies": [
+        {
+            "id": 1,
+            "rule_id": "http_p95_latency",
+            "opened_at": "2026-12-20T19:12:18.365982+00:00",
+            "cleared_at": "2026-12-20T19:14:57.92939+00:00",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "opening_event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+            "clearing_event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29"
+        },
+        {
+            "id": 2,
+            "rule_id": "http_error_ratio_5xx",
+            "opened_at": "2026-12-20T19:12:28.366253+00:00",
+            "cleared_at": "2026-12-20T19:14:57.92939+00:00",
+            "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+            "opening_event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+            "clearing_event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c"
+        }
+    ]
+}
