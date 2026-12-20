@@ -1,0 +1,22 @@
+?   	github.com/siddharth251206/ChaosPilot/services/api/cmd/api	[no test files]
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/config	0.003s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator	0.008s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/detection	0.007s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/incident	0.008s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/logging	0.005s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/monitoring	0.005s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/prometheus	0.066s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/server	0.066s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/storage/postgres	0.007s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/telemetry	0.004s
+?   	github.com/siddharth251206/ChaosPilot/services/api/cmd/api	[no test files]
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/config	1.021s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator	1.020s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/detection	1.019s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/incident	1.031s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/logging	1.012s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/monitoring	1.017s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/prometheus	1.079s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/server	1.076s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/storage/postgres	1.024s
+ok  	github.com/siddharth251206/ChaosPilot/services/api/internal/telemetry	1.019s

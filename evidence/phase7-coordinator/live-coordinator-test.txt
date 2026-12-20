@@ -1,0 +1,3 @@
+=== RUN   TestLivePostgresCoordinatorIntegration
+--- PASS: TestLivePostgresCoordinatorIntegration (0.06s)
+PASS

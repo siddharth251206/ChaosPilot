@@ -23,12 +23,34 @@ type AuditEvent struct {
 	Payload              json.RawMessage `json:"payload"`
 }
 
+// EventLookup captures the persisted association and original payload of a previously processed anomaly event.
+type EventLookup struct {
+	IncidentID           string          `json:"incident_id"`
+	EventID              string          `json:"event_id"`
+	EventType            string          `json:"event_type"`
+	SourceAnomalyEventID string          `json:"source_anomaly_event_id"`
+	Payload              json.RawMessage `json:"payload"`
+}
+
+// ActiveEpisode represents one persisted uncleared anomaly episode on an unresolved incident
+// (including ESCALATED), used for future startup reconciliation.
+type ActiveEpisode struct {
+	IncidentID     string           `json:"incident_id"`
+	Service        string           `json:"service"`
+	Status         incident.Status  `json:"status"`
+	RuleID         detection.RuleID `json:"rule_id"`
+	OpeningEventID string           `json:"opening_event_id"`
+	OpenedAt       time.Time        `json:"opened_at"`
+}
+
 // IncidentRepository defines the narrow transactional persistence contract for ChaosPilot incidents.
 // Anomaly correlation policy and monitoring loop wiring are intentionally outside this interface.
 type IncidentRepository interface {
 	CreateIncident(ctx context.Context, incidentID string, trigger incident.AnomalyEvent) (incident.Incident, bool, error)
 	GetIncident(ctx context.Context, incidentID string) (incident.Incident, error)
 	FindUnresolvedByService(ctx context.Context, service string) (incident.Incident, error)
+	LookupAnomalyEvent(ctx context.Context, eventID string) (EventLookup, bool, error)
+	ListActiveEpisodes(ctx context.Context) ([]ActiveEpisode, error)
 	AttachAnomaly(ctx context.Context, incidentID string, expectedVersion int, ev incident.AnomalyEvent) (incident.Incident, bool, error)
 	ClearAnomaly(ctx context.Context, incidentID string, expectedVersion int, ev incident.AnomalyEvent) (incident.Incident, bool, error)
 	TransitionIncident(ctx context.Context, incidentID string, expectedVersion int, to incident.Status, at time.Time, reason string) (incident.Incident, incident.TransitionRecord, error)
@@ -468,6 +490,64 @@ func (r *Repository) TransitionIncident(ctx context.Context, incidentID string, 
 	return next, rec, nil
 }
 
+// LookupAnomalyEvent globally looks up a previously processed anomaly event by its deterministic source event ID,
+// regardless of whether the owning incident has subsequently advanced, escalated, or resolved.
+func (r *Repository) LookupAnomalyEvent(ctx context.Context, eventID string) (EventLookup, bool, error) {
+	opCtx, cancel := context.WithTimeout(ctx, r.db.queryTimeout)
+	defer cancel()
+
+	var rec EventLookup
+	err := r.db.pool.QueryRow(opCtx, `
+		SELECT incident_id, event_id, event_type, source_anomaly_event_id, payload
+		  FROM incident_events
+		 WHERE source_anomaly_event_id = $1
+	`, eventID).Scan(&rec.IncidentID, &rec.EventID, &rec.EventType, &rec.SourceAnomalyEventID, &rec.Payload)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return EventLookup{}, false, nil
+		}
+		return EventLookup{}, false, classifyError("lookup anomaly event", err)
+	}
+	return rec, true, nil
+}
+
+// ListActiveEpisodes returns all uncleared anomaly episodes belonging to unresolved incidents
+// (including ESCALATED) in deterministic order for future startup reconciliation.
+func (r *Repository) ListActiveEpisodes(ctx context.Context) ([]ActiveEpisode, error) {
+	opCtx, cancel := context.WithTimeout(ctx, r.db.queryTimeout)
+	defer cancel()
+
+	rows, err := r.db.pool.Query(opCtx, `
+		SELECT a.incident_id, i.service, i.status, a.rule_id, a.opening_event_id, a.opened_at
+		  FROM incident_anomalies a
+		  JOIN incidents i ON i.incident_id = a.incident_id
+		 WHERE a.cleared_at IS NULL
+		   AND i.status <> 'RESOLVED'
+		 ORDER BY i.service ASC, a.incident_id ASC, a.rule_id ASC
+	`)
+	if err != nil {
+		return nil, classifyError("list active episodes", err)
+	}
+	defer rows.Close()
+
+	var out []ActiveEpisode
+	for rows.Next() {
+		var ep ActiveEpisode
+		var status, rule string
+		if err := rows.Scan(&ep.IncidentID, &ep.Service, &status, &rule, &ep.OpeningEventID, &ep.OpenedAt); err != nil {
+			return nil, classifyError("scan active episode", err)
+		}
+		ep.Status = incident.Status(status)
+		ep.RuleID = detection.RuleID(rule)
+		ep.OpenedAt = ep.OpenedAt.UTC()
+		out = append(out, ep)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, classifyError("iterate active episodes", err)
+	}
+	return out, nil
+}
+
 // GetAuditHistory retrieves all audit events for incidentID in deterministic chronological order.
 func (r *Repository) GetAuditHistory(ctx context.Context, incidentID string) ([]AuditEvent, error) {
 	opCtx, cancel := context.WithTimeout(ctx, r.db.queryTimeout)
@@ -587,7 +667,7 @@ func (r *Repository) lookupEventReplay(ctx context.Context, ev incident.AnomalyE
 		}
 		return incident.Incident{}, false, classifyError("lookup event replay", err)
 	}
-	if !anomalyPayloadsEqual(rawPayload, ev) {
+	if !AnomalyPayloadsEqual(rawPayload, ev) {
 		return incident.Incident{}, false, fmt.Errorf("%w: event_id=%s", ErrEventPayloadConflict, ev.EventID)
 	}
 	inc, err := r.loadIncident(ctx, r.db.pool, existingIncidentID, false)
@@ -611,7 +691,7 @@ func (r *Repository) lookupEventReplayForIncident(ctx context.Context, targetInc
 		}
 		return incident.Incident{}, false, classifyError("lookup event replay", err)
 	}
-	if !anomalyPayloadsEqual(rawPayload, ev) {
+	if !AnomalyPayloadsEqual(rawPayload, ev) {
 		return incident.Incident{}, false, fmt.Errorf("%w: event_id=%s", ErrEventPayloadConflict, ev.EventID)
 	}
 	if existingIncidentID != targetIncidentID {
@@ -624,10 +704,10 @@ func (r *Repository) lookupEventReplayForIncident(ctx context.Context, targetInc
 	return inc, true, nil
 }
 
-// anomalyPayloadsEqual compares decoded domain structs rather than raw JSON text so JSONB key
+// AnomalyPayloadsEqual compares decoded domain structs rather than raw JSON text so JSONB key
 // reordering or whitespace differences never trigger false conflicts while preserving exact
 // nanosecond RFC3339Nano timestamps and numeric values.
-func anomalyPayloadsEqual(existingJSON []byte, incoming incident.AnomalyEvent) bool {
+func AnomalyPayloadsEqual(existingJSON []byte, incoming incident.AnomalyEvent) bool {
 	existing, err := incident.DecodeAnomalyEvent(existingJSON)
 	if err != nil {
 		return false

@@ -419,3 +419,40 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * `ClearAnomaly` and `AttachAnomaly` reject mutations on `ESCALATED` incidents (`ErrConflict`), preserving the halt boundary until future manual escalation workflows exist.
   * Live integration tests run inside `chaospilot_default` using a compiled static Go test binary so PostgreSQL stays internal-only (no published host port).
 * **Revisit Trigger:** When Phase 7.4 wires monitoring persistence and correlation policy, or when multi-replica scaling/load testing justifies tuning `MaxConns` and pool metrics.
+
+---
+
+## ADR-023: Deterministic Incident Coordinator, Same-Service Correlation, and Monitoring Integration Strategy
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Phase 7.3 (`ADR-022`, `581a23a`) delivered the bounded `pgx/v5` pool and transactional `IncidentRepository`. Phase 7.4.1 introduces the application-layer `Coordinator` before wiring the live monitoring loop so correlation policy, global replay handling, race retries, and escalation boundaries are tested deterministically in isolation.
+* **Decision:**
+  * Implement `services/api/internal/coordinator` with explicit dependency injection (`coordinator.Repository` — zero SQL inside coordinator) generating `inc-<32-hex>` IDs via 16-byte `crypto/rand`.
+  * Enforce the provisional single-target MVP correlation policy:
+    * `anomaly_opened` with no unresolved incident for the service → `OutcomeCreated` (`OPEN`).
+    * `anomaly_opened` with an eligible unresolved incident (`OPEN..VERIFYING`) → `OutcomeAttached` (new episode on the same incident). **Correlation represents related symptoms, NOT confirmed common root cause** (Exp 011 motivation).
+    * Different services maintain independent incident identities.
+    * `anomaly_cleared` clears only the matching active episode (`OutcomeCleared`) and **never** transitions the incident to `RESOLVED`.
+  * Perform a **global replay check** (`LookupAnomalyEvent` by `source_anomaly_event_id`) **before** any correlation decision: identical replays retain their original incident association even after the incident has advanced or `RESOLVED` (`OutcomeReplayed`); conflicting payloads return `OutcomeRejected` (`ErrEventPayloadConflict`) with zero retries.
+  * Bound retries (`DefaultMaxRetries=3`) strictly to transient uniqueness/version races (`ErrConflict`/`ErrStaleVersion`). Never retry invalid input, payload conflicts, or `ErrStorageUnavailable` (surface unavailable storage and canceled context distinctly).
+  * Reject orphan clearances (`no_unresolved_incident`) and stale/mismatched clearances (`no_active_episode` / timestamp before `opened_at`) explicitly as `OutcomeRejected` without fabricating incidents or overwriting newer episodes.
+  * Treat `ESCALATED` as unresolved and automation-blocked: return `OutcomeBlockedEscalated` (`ErrEscalatedBlocked`) for subsequent open/clear events rather than discarding them or opening a new incident.
+  * Add minimal read-only repository capabilities `LookupAnomalyEvent` and `ListActiveEpisodes` (returns uncleared episodes on `status <> 'RESOLVED'` incidents in deterministic order).
+  * **Proposed monitoring integration strategy (design only — Phase 7.4.2):**
+    1. Keep a bounded, ordered **pending-transition batch** inside the monitoring runner preserving stable deterministic `event_id`s.
+    2. Retry transient `ErrStorageUnavailable` failures on subsequent cycles without silently dropping transitions.
+    3. Explicitly log/surface permanent rejections (`OutcomeRejected`) and persistence degradation (`OutcomeBlockedEscalated` / unavailable storage).
+    4. Do **not** advance detector evaluation past an uncommitted pending batch (prevents out-of-order state drift and silent loss).
+    5. On startup, call `ListActiveEpisodes()` to reconcile persisted active anomaly episodes into `StatefulDetector` tracking state.
+    6. Require fresh underlying scrape observations and normal `3`-observation recovery hysteresis after restart before clearing reconciled episodes.
+    7. Acknowledge the **remaining crash window**: transitions emitted in memory between confirmation and the first successful PostgreSQL commit can be lost on hard process crash (no WAL/outbox queue yet).
+* **Alternatives Considered:**
+  * *Embed correlation SQL inside `postgres.Repository`:* Couples business policy to storage mechanics and prevents fast fake-repo unit tests.
+  * *Auto-resolve incidents when the last active episode clears:* Bypasses post-action verification and risks closing incidents during flapping recovery.
+  * *Durable Kafka/outbox queue before Phase 7.4.2:* Premature operational complexity for single-instance MVP (`ARCHITECTURE.md` §3).
+* **Trade-offs & Consequences:**
+  * Same-service correlation can group two unrelated simultaneous faults on one service into one incident (acceptable trade-off vs. duplicate alert storms in the single-target MVP).
+  * Holding the pending batch blocks subsequent detector advancement during prolonged PostgreSQL outages (intentional backpressure trade-off favoring durability/order over silent loss).
+  * Monitoring loop integration, durable queues, HTTP APIs, AI investigation, and recovery actions remain unimplemented.
+* **Revisit Trigger:** When Phase 7.4.2 wires the monitoring loop to `Coordinator`, or when multi-replica deployment / cross-service topology correlation is introduced.

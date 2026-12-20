@@ -136,7 +136,7 @@ func TestAnomalyPayloadsEqualPreservesNanosecondsAndDetectsConflicts(t *testing.
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if !anomalyPayloadsEqual(raw, ev) {
+	if !AnomalyPayloadsEqual(raw, ev) {
 		t.Fatalf("expected identical event to match")
 	}
 
@@ -144,14 +144,14 @@ func TestAnomalyPayloadsEqualPreservesNanosecondsAndDetectsConflicts(t *testing.
 	conflict := ev
 	other := 9.9999
 	conflict.Observed = &other
-	if anomalyPayloadsEqual(raw, conflict) {
+	if AnomalyPayloadsEqual(raw, conflict) {
 		t.Fatalf("expected conflicting observed value to mismatch")
 	}
 
 	// Conflicting prose message must also be detected.
 	conflictMsg := ev
 	conflictMsg.Message = "tampered message"
-	if anomalyPayloadsEqual(raw, conflictMsg) {
+	if AnomalyPayloadsEqual(raw, conflictMsg) {
 		t.Fatalf("expected conflicting message to mismatch")
 	}
 }
