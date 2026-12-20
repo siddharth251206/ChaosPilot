@@ -297,3 +297,27 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Treat missing/insufficient traffic as `normal`:* Hides blind spots and falsely certifies idle/disconnected services as healthy.
 * **Trade-offs & Consequences:** Single-snapshot evaluation alone cannot prevent flapping (deferred to future stateful hysteresis). Detection latency will depend on rolling windows (`60s`), scrape intervals (`5s`), collection deadlines (`10s`), and future consecutive-breach requirements; no sub-10s MTTD is claimed. Raw scrape freshness validation must be added before enabling periodic alerting.
 * **Revisit Trigger:** When Milestone 2 adds stateful hysteresis, incident deduplication, or calibrated production SLO thresholds.
+
+---
+
+## ADR-018: In-Memory Stateful Anomaly Detector with Hysteresis and Transition Events
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Single-snapshot rule evaluation (`ADR-017`) detects breaches immediately but would flap on transient spikes or hover near thresholds without consecutive-observation tracking and hysteresis.
+* **Decision:**
+  * Add `StatefulDetector` in `services/api/internal/detection/stateful.go` consuming `Evaluation` outputs directly with bounded in-memory per-`(service, rule)` state (`inactive`, `pending_breach`, `active`, `pending_recovery`).
+  * Require `3` consecutive breaches to emit `anomaly_opened` and `3` consecutive qualifying recovery observations to emit `anomaly_cleared` (provisional defaults).
+  * Apply hysteresis deadbands: latency opens `> 0.5s` and recovers `<= 0.3s`; HTTP `5xx` ratio opens `> 0.10` and recovers `<= 0.05`; availability opens on valid `up=0` and recovers on valid `up=1` (independent of traffic).
+  * Use inherited `Evaluation.EvaluationTime` for ordering, rejecting duplicate/out-of-order timestamps without advancing state; reset pending streaks (without clearing active anomalies) when the gap exceeds `15s` (`DefaultMaxObservationGap`).
+  * Never let `unknown`, missing, insufficient-traffic, or deadband observations clear an active anomaly.
+  * Guard state with `sync.Mutex` for safe concurrent calls and emit events in deterministic sorted order.
+* **Alternatives Considered:**
+  * *Persist raw rule streaks in PostgreSQL on every scrape:* Premature write amplification before incident persistence and polling exist.
+  * *Single threshold for open and clear:* Causes rapid alert flapping when metrics oscillate around the threshold.
+* **Trade-offs & Consequences:**
+  * Deduplication is **process-local and lifetime-bounded** (not durable or distributed).
+  * Distinct `EvaluationTime` values do **not** prove underlying raw scrape freshness; freshness validation must be added before Phase 6.5 periodic alerting.
+  * Related rule anomalies are tracked independently here; grouping into persistent incidents belongs to the future incident manager.
+  * Detection latency trades off responsiveness against false positives (`3` evaluations × poll interval + rolling window); no measured MTTD or false-positive rate is claimed yet.
+* **Revisit Trigger:** When Milestone 2 adds periodic polling, PostgreSQL incident grouping, or multi-replica control-plane deployment.

@@ -109,4 +109,4 @@ CHAOSPILOT_RUN_LIVE_TELEMETRY_TESTS=1 go test -v ./internal/telemetry -run TestL
 
 - `internal/prometheus` — stdlib-only read-only instant-query client (`ADR-015`).
 - `internal/telemetry` — deterministic snapshot collector with explicit validity states (`ADR-016`).
-- `internal/detection` — pure, stateless rule evaluator (`ADR-017`; provisional thresholds, no polling/state/incidents yet).
+- `internal/detection` — pure, stateless rule evaluator (`ADR-017`) and in-memory stateful anomaly detector with hysteresis & transition events (`ADR-018`; no polling/DB/incidents yet).
