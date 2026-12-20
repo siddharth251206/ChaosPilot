@@ -28,9 +28,10 @@ const (
 type RuleStatus string
 
 const (
-	RuleNormal   RuleStatus = "normal"
-	RuleBreached RuleStatus = "breached"
-	RuleUnknown  RuleStatus = "unknown"
+	RuleNormal          RuleStatus = "normal"
+	RuleBreached        RuleStatus = "breached"
+	RuleUnknown         RuleStatus = "unknown"
+	RuleDuplicateSource RuleStatus = "duplicate_source"
 )
 
 // ServiceAssessment summarizes all rule evaluations for one service.
@@ -58,6 +59,10 @@ const (
 	ReasonMeasurementAmbiguous        = "measurement_ambiguous"
 	ReasonMeasurementInvalidDomain    = "measurement_invalid_domain"
 	ReasonUnitMismatch                = "unit_mismatch"
+	ReasonDuplicateSource             = "duplicate_source"
+	ReasonSourceStale                 = "source_stale"
+	ReasonSourceFuture                = "source_future"
+	ReasonSourceMissing               = "source_missing"
 )
 
 // Config holds validated, immutable thresholds for the rule evaluator.

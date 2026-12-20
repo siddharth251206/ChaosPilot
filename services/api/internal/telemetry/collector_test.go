@@ -107,7 +107,7 @@ func TestCollectHealthySharedTimestampAndBoundedConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Collect: %v", err)
 	}
-	if snap.Status != SnapshotComplete || snap.QueriesSucceeded != 7 || snap.QueriesFailed != 0 {
+	if snap.Status != SnapshotComplete || snap.QueriesSucceeded != 10 || snap.QueriesFailed != 0 {
 		t.Fatalf("unexpected snapshot status: %+v", snap)
 	}
 	if snap.EvaluationTime != fixedNow || snap.Window != "60s" {
@@ -219,7 +219,7 @@ func TestCollectFaultModesAndValiditySemantics(t *testing.T) {
 	t.Run("partial failure preserves healthy measurements", func(t *testing.T) {
 		t.Parallel()
 		fq := &fakeQuerier{fn: func(ctx context.Context, expr string, _ time.Time) (prometheus.QueryResult, error) {
-			if strings.Contains(expr, "http_request_duration_seconds_bucket") {
+			if strings.Contains(expr, "histogram_quantile") && strings.Contains(expr, "http_request_duration_seconds_bucket") {
 				return prometheus.QueryResult{}, errors.New("timeout")
 			}
 			if strings.HasPrefix(expr, "up{") {
@@ -229,7 +229,7 @@ func TestCollectFaultModesAndValiditySemantics(t *testing.T) {
 		}}
 		col, _ := New(fq, Config{})
 		snap, _ := col.Collect(context.Background())
-		if snap.Status != SnapshotPartial || snap.QueriesFailed != 1 || snap.QueriesSucceeded != 6 {
+		if snap.Status != SnapshotPartial || snap.QueriesFailed != 1 || snap.QueriesSucceeded != 9 {
 			t.Fatalf("expected partial snapshot, got %+v", snap)
 		}
 		if !snap.Services[OrderService].Availability.IsValid() {
@@ -247,7 +247,7 @@ func TestCollectFaultModesAndValiditySemantics(t *testing.T) {
 		}}
 		col, _ := New(fq, Config{})
 		snap, _ := col.Collect(context.Background())
-		if snap.Status != SnapshotUnavailable || snap.QueriesSucceeded != 0 || snap.QueriesFailed != 7 {
+		if snap.Status != SnapshotUnavailable || snap.QueriesSucceeded != 0 || snap.QueriesFailed != 10 {
 			t.Fatalf("expected unavailable snapshot, got %+v", snap)
 		}
 	})

@@ -321,3 +321,23 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Related rule anomalies are tracked independently here; grouping into persistent incidents belongs to the future incident manager.
   * Detection latency trades off responsiveness against false positives (`3` evaluations × poll interval + rolling window); no measured MTTD or false-positive rate is claimed yet.
 * **Revisit Trigger:** When Milestone 2 adds periodic polling, PostgreSQL incident grouping, or multi-replica control-plane deployment.
+
+---
+
+## ADR-019: Periodic Monitoring Loop, Raw-Source Freshness Validation, and Lifecycle Integration
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** Phases 6.1–6.4 built the Prometheus client, telemetry collector, pure evaluator, and stateful detector as independent packages. Running them continuously inside `services/api` requires non-overlapping scheduling, protection against advancing streaks on stale or repeated underlying scrapes, and graceful shutdown without coupling API `/readyz` to Prometheus health.
+* **Decision:**
+  * Extend `telemetry.Collector` with `max by (job) (timestamp(...))` queries for `up`, `http_requests_total`, and `http_request_duration_seconds_bucket` (documenting the single-target-per-service assumption).
+  * Add `services/api/internal/monitoring.Runner` executing an immediate initial cycle followed by non-overlapping ticks (default `5s` interval, `15s` `MaxSampleAge`, missed ticks coalesced/dropped without backlog).
+  * Validate raw scrape timestamps per `(service, rule)`: reject missing, stale (`> 15s`), or future-dated timestamps as `unknown` (interrupting pending streaks without clearing active anomalies); mark repeated underlying scrapes (`sourceTS <= prevSourceTS`) as `RuleDuplicateSource` so streaks are preserved without advancing.
+  * Wire into `services/api/cmd/api/main.go` using a single validated `config.Config` source (opt-in `CHAOSPILOT_MONITOR_ENABLED=false` locally; `true` in `deploy/compose.yaml`), keeping `/healthz` and `/readyz` independent of Prometheus.
+  * Emit bounded structured `slog` logs for startup, shutdown, collection status changes, assessment changes, and `anomaly_opened` / `anomaly_cleared` transitions.
+* **Alternatives Considered:**
+  * *Spawn a goroutine per tick:* Risks pile-ups and overlapping state mutations when Prometheus stalls.
+  * *Treat `EvaluationTime` as freshness proof:* Allows polling the same stale scrape repeatedly to fabricate `3` consecutive breaches.
+  * *Separate monitoring microservice:* Premature operational overhead before PostgreSQL or incident APIs exist.
+* **Trade-offs & Consequences:** Freshness validation prevents duplicate-scrape streak inflation, though it does not guarantee statistically independent rolling `[60s]` windows. Current HTTP error rule monitors `5xx` only (does not cover panics after committed non-`5xx` responses). Live fault verification of the running loop is deferred to Phase 6.6.
+* **Revisit Trigger:** When adding PostgreSQL incident persistence, multi-target-per-service aggregation, or Prometheus alert rules.

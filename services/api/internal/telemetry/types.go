@@ -15,16 +15,17 @@ const (
 	// DefaultMaxConcurrency caps simultaneous outbound queries to Prometheus per snapshot.
 	DefaultMaxConcurrency = 3
 
-	UnitBool01     = "bool_0_1"
-	UnitReqPerSec  = "requests_per_second"
-	UnitReqEst     = "requests_estimated"
-	UnitRatio01    = "ratio_0_1"
-	UnitSeconds    = "seconds"
-	UnitOpsPerSec  = "ops_per_second"
-	OrderService   = "order-service"
-	PaymentService = "payment-service"
-	PayDependency  = "payment-service"
-	PayOperation   = "create_payment"
+	UnitBool01      = "bool_0_1"
+	UnitReqPerSec   = "requests_per_second"
+	UnitReqEst      = "requests_estimated"
+	UnitRatio01     = "ratio_0_1"
+	UnitSeconds     = "seconds"
+	UnitOpsPerSec   = "ops_per_second"
+	UnitUnixSeconds = "unix_seconds"
+	OrderService    = "order-service"
+	PaymentService  = "payment-service"
+	PayDependency   = "payment-service"
+	PayOperation    = "create_payment"
 )
 
 // Querier abstracts read-only Prometheus instant queries for deterministic testing.
@@ -72,6 +73,14 @@ type DependencyMetrics struct {
 	P95Latency   Measurement            `json:"p95_latency"`
 }
 
+// SourceTimestamps records the latest underlying raw scrape timestamps per source metric.
+// Assumes a single scrape target per monitored service (max by (job)).
+type SourceTimestamps struct {
+	Availability Measurement `json:"availability"`
+	HTTPRequests Measurement `json:"http_requests"`
+	HTTPLatency  Measurement `json:"http_latency"`
+}
+
 // ServiceMetrics holds inbound and (when applicable) outbound dependency telemetry for one service.
 type ServiceMetrics struct {
 	Service          string                       `json:"service"`
@@ -80,6 +89,7 @@ type ServiceMetrics struct {
 	RequestCountEst  Measurement                  `json:"request_count_estimated"`
 	ErrorRatio5xx    Measurement                  `json:"error_ratio_5xx"`
 	P95Latency       Measurement                  `json:"p95_latency"`
+	SourceTimestamps SourceTimestamps             `json:"source_timestamps"`
 	Dependencies     map[string]DependencyMetrics `json:"dependencies,omitempty"`
 	UnexpectedLabels []string                     `json:"unexpected_labels,omitempty"`
 }

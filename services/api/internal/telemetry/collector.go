@@ -98,13 +98,16 @@ func New(q Querier, cfg Config) (*Collector, error) {
 type queryID string
 
 const (
-	qAvailability queryID = "availability"
-	qRequestRate  queryID = "request_rate"
-	qRequestCount queryID = "request_count_estimated"
-	qErrorRatio   queryID = "error_ratio_5xx"
-	qHTTPLatP95   queryID = "http_p95_latency"
-	qDepOutcomes  queryID = "dependency_outcomes"
-	qDepLatP95    queryID = "dependency_p95_latency"
+	qAvailability   queryID = "availability"
+	qRequestRate    queryID = "request_rate"
+	qRequestCount   queryID = "request_count_estimated"
+	qErrorRatio     queryID = "error_ratio_5xx"
+	qHTTPLatP95     queryID = "http_p95_latency"
+	qAvailTimestamp queryID = "availability_timestamp"
+	qReqTimestamp   queryID = "http_requests_timestamp"
+	qLatTimestamp   queryID = "http_latency_timestamp"
+	qDepOutcomes    queryID = "dependency_outcomes"
+	qDepLatP95      queryID = "dependency_p95_latency"
 )
 
 type querySpec struct {
@@ -146,6 +149,9 @@ func (c *Collector) querySpecs() []querySpec {
 			id:   qHTTPLatP95,
 			expr: fmt.Sprintf(`histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{job=~"%s"}[%s])))`, jm, w),
 		},
+		{id: qAvailTimestamp, expr: fmt.Sprintf(`max by (job) (timestamp(up{job=~"%s"}))`, jm)},
+		{id: qReqTimestamp, expr: fmt.Sprintf(`max by (job) (timestamp(http_requests_total{job=~"%s"}))`, jm)},
+		{id: qLatTimestamp, expr: fmt.Sprintf(`max by (job) (timestamp(http_request_duration_seconds_bucket{job=~"%s"}))`, jm)},
 	}
 
 	if c.serviceSet[OrderService] {
@@ -215,6 +221,11 @@ func (c *Collector) buildSnapshot(evalTime time.Time, outcomes []queryOutcome) S
 			RequestCountEst: missingMeasurement(UnitReqEst),
 			ErrorRatio5xx:   missingMeasurement(UnitRatio01),
 			P95Latency:      missingMeasurement(UnitSeconds),
+			SourceTimestamps: SourceTimestamps{
+				Availability: missingMeasurement(UnitUnixSeconds),
+				HTTPRequests: missingMeasurement(UnitUnixSeconds),
+				HTTPLatency:  missingMeasurement(UnitUnixSeconds),
+			},
 		}
 		if svc == OrderService {
 			sm.Dependencies = map[string]DependencyMetrics{
@@ -287,6 +298,12 @@ func (c *Collector) markQueryError(snap *Snapshot, id queryID, err error) {
 			sm.ErrorRatio5xx = errorMeasurement(UnitRatio01, msg)
 		case qHTTPLatP95:
 			sm.P95Latency = errorMeasurement(UnitSeconds, msg)
+		case qAvailTimestamp:
+			sm.SourceTimestamps.Availability = errorMeasurement(UnitUnixSeconds, msg)
+		case qReqTimestamp:
+			sm.SourceTimestamps.HTTPRequests = errorMeasurement(UnitUnixSeconds, msg)
+		case qLatTimestamp:
+			sm.SourceTimestamps.HTTPLatency = errorMeasurement(UnitUnixSeconds, msg)
 		case qDepOutcomes:
 			if svc == OrderService {
 				dm := sm.Dependencies[PayDependency]
@@ -325,6 +342,18 @@ func (c *Collector) applyResult(snap *Snapshot, id queryID, samples []prometheus
 	case qHTTPLatP95:
 		c.assignByJob(snap, samples, UnitSeconds, validateNonNegative, func(sm *ServiceMetrics, m Measurement) {
 			sm.P95Latency = m
+		})
+	case qAvailTimestamp:
+		c.assignByJob(snap, samples, UnitUnixSeconds, validateNonNegative, func(sm *ServiceMetrics, m Measurement) {
+			sm.SourceTimestamps.Availability = m
+		})
+	case qReqTimestamp:
+		c.assignByJob(snap, samples, UnitUnixSeconds, validateNonNegative, func(sm *ServiceMetrics, m Measurement) {
+			sm.SourceTimestamps.HTTPRequests = m
+		})
+	case qLatTimestamp:
+		c.assignByJob(snap, samples, UnitUnixSeconds, validateNonNegative, func(sm *ServiceMetrics, m Measurement) {
+			sm.SourceTimestamps.HTTPLatency = m
 		})
 	case qDepOutcomes:
 		c.assignDepOutcomes(snap, samples)

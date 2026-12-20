@@ -330,6 +330,11 @@ func (d *StatefulDetector) advanceState(st *RuleTrackingState, ts time.Time, rr 
 	st.LastRuleStatus = rr.Status
 	st.LastReason = rr.Reason
 
+	// Repeated poll of the same underlying scrape timestamp: preserve existing state and streak.
+	if rr.Status == RuleDuplicateSource {
+		return nil
+	}
+
 	switch st.State {
 	case StateInactive, StatePendingBreach:
 		if rr.Status != RuleBreached {

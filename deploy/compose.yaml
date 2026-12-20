@@ -75,6 +75,11 @@ services:
       CHAOSPILOT_LOG_LEVEL: "info"
       CHAOSPILOT_PROMETHEUS_BASE_URL: "http://prometheus:9090"
       CHAOSPILOT_PROMETHEUS_TIMEOUT: "3s"
+      CHAOSPILOT_MONITOR_ENABLED: "true"
+      CHAOSPILOT_MONITOR_INTERVAL: "5s"
+      CHAOSPILOT_TELEMETRY_WINDOW: "60s"
+      CHAOSPILOT_TELEMETRY_MAX_SAMPLE_AGE: "15s"
+      CHAOSPILOT_TELEMETRY_COLLECTION_TIMEOUT: "10s"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 5s
