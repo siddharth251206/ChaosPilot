@@ -104,3 +104,9 @@ CHAOSPILOT_RUN_LIVE_PROMETHEUS_TESTS=1 go test -v ./internal/prometheus -run Tes
 cd services/api
 CHAOSPILOT_RUN_LIVE_TELEMETRY_TESTS=1 go test -v ./internal/telemetry -run TestLiveTelemetrySnapshot
 ```
+
+## Internal Packages (Milestone 2 Progress)
+
+- `internal/prometheus` — stdlib-only read-only instant-query client (`ADR-015`).
+- `internal/telemetry` — deterministic snapshot collector with explicit validity states (`ADR-016`).
+- `internal/detection` — pure, stateless rule evaluator (`ADR-017`; provisional thresholds, no polling/state/incidents yet).

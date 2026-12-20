@@ -274,3 +274,26 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Drop `increase()` or round it to `int64`:* Hides estimated floating-point extrapolation produced by Prometheus `increase()` over counter resets and scrape edges.
 * **Trade-offs & Consequences:** `EvaluationTime` aligns query evaluation instants across all `7` queries, **not** raw underlying scrape timestamps (freshness must be checked separately if needed). `increase()` produces extrapolated estimates, and classic histogram p95 remains bounded by bucket interpolation (`ADR-012`).
 * **Revisit Trigger:** When Milestone 2 adds anomaly detection rules, periodic polling, or additional monitored services/dependencies.
+
+---
+
+## ADR-017: Pure Deterministic Anomaly Rule Evaluator
+
+* **Status:** Accepted
+* **Date:** 2026-12-20
+* **Context:** ChaosPilot requires predictable, explainable, and easily testable detection of availability, latency, and technical-error breaches before introducing stateful consecutive-breach hysteresis, polling loops, or incident creation in Milestone 2 (`ARCHITECTURE.md`, `ADR-002`).
+* **Decision:**
+  * Implement `services/api/internal/detection/` as a **pure, stateless evaluator** consuming `telemetry.Snapshot` directly (zero Prometheus/HTTP/DB/env I/O, zero goroutines/sleeps, zero input mutation, stable sorted ordering).
+  * Use provisional experimental defaults (configurable design choices, **not** measured optimal values):
+    * `availability`: breach when valid `up == 0` (`normal` when `up == 1`); evaluated even without traffic.
+    * `http_error_ratio_5xx`: breach strictly `> 0.10` (`== 0.10` is `normal`), `5xx` only.
+    * `http_p95_latency`: breach strictly `> 0.5` seconds (`== 0.5` is `normal`).
+    * Minimum traffic evidence: `request_count_estimated >= 10` (`== 10` sufficient; `< 10` marks traffic-dependent rules `unknown` with `insufficient_traffic`).
+  * When availability is down or unknown, mark traffic-dependent rules `unknown` (`availability_not_up`) to avoid trusting potentially stale traffic.
+  * Aggregate per-service assessment as: `abnormal` if **any** rule is `breached`, `healthy` **only** if **every** rule is `normal`, and `unknown` otherwise.
+* **Alternatives Considered:**
+  * *AI/LLM-based anomaly detection:* Non-deterministic, costly, slower, and unsuitable for deterministic alerting boundaries.
+  * *Couple rules directly to polling & incident creation:* Harder to unit-test boundary conditions and conflates single-snapshot evaluation with stateful hysteresis.
+  * *Treat missing/insufficient traffic as `normal`:* Hides blind spots and falsely certifies idle/disconnected services as healthy.
+* **Trade-offs & Consequences:** Single-snapshot evaluation alone cannot prevent flapping (deferred to future stateful hysteresis). Detection latency will depend on rolling windows (`60s`), scrape intervals (`5s`), collection deadlines (`10s`), and future consecutive-breach requirements; no sub-10s MTTD is claimed. Raw scrape freshness validation must be added before enabling periodic alerting.
+* **Revisit Trigger:** When Milestone 2 adds stateful hysteresis, incident deduplication, or calibrated production SLO thresholds.
