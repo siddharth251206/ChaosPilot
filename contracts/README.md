@@ -8,7 +8,9 @@ This directory holds explicit, versioned JSON Schema (Draft 2020-12) payloads de
 |---|---|---|
 | [anomaly-event.v1.schema.json](anomaly-event.v1.schema.json) | Versioned representation of `detection.TransitionEvent` with deterministic idempotency identity (`event_id`). | `services/api/internal/incident` |
 | [incident.v1.schema.json](incident.v1.schema.json) | Versioned incident lifecycle contract (strictly excludes fabricated RCA/confidence fields until Milestone 3 investigation contracts exist). | `services/api/internal/incident` |
-| [evidence-snapshot.v1.schema.json](evidence-snapshot.v1.schema.json) | Episode-scoped retrospective diagnostic evidence snapshot (bounded Prometheus range series, cutoff-filtered events, static topology, explicit missing/deferred evidence). | `services/api/internal/evidence` |
+| [evidence-snapshot.v1.schema.json](evidence-snapshot.v1.schema.json) | Episode-scoped retrospective diagnostic evidence snapshot (bounded Prometheus range series, cutoff-filtered events, optional `prior_background_events`, static topology, explicit missing/deferred evidence). | `services/api/internal/evidence`, `agents/investigator/models.py` |
+| [investigation-request.v1.schema.json](investigation-request.v1.schema.json) | Strict read-only request contract for Phase 8.2 investigation context preparation (`mode: "prepare_only"`). | `agents/investigator/models.py` |
+| [rca-proposal.v1.schema.json](rca-proposal.v1.schema.json) | Structured RCA output proposal contract (bounded uncalibrated confidence, closed safe action enum, required citations for `supported_hypothesis`, `no_action_escalate` for `insufficient_evidence`). | `agents/investigator/models.py`, `agents/investigator/validator.py` |
 
 ## Contract Boundaries & Versioning
 
@@ -75,3 +77,10 @@ Standardized error payload: `{"error":"<code_slug>","message":"<sanitized_messag
 - Missing, empty, non-finite, or invalid-domain series are never coerced to zero or healthy; `coverage_status: "complete"` means all predefined queries executed without error, not that every series had finite values.
 - `incident_context.current_metadata` is explicitly flagged `is_historical_snapshot: false`. Audit events and metric samples strictly after `window.end` are excluded without exposing post-cutoff event counts.
 - `configured_topology` reflects static service dependencies only — no Toxiproxy state, fault-injection commands, or ground-truth labels are exposed. Raw workload logs are marked `status: "deferred"`.
+
+## Investigation & RCA Contracts (Phase 8.2, `ADR-027`)
+
+- `evidence_content_digest` (`sha256:<64 hex>`) hashes the canonical serialized model-facing context payload (stripped of `current_metadata` and prior closed episodes). `snapshot_id` alone identifies episode scope/window — **not** identical contents.
+- `confidence.is_calibrated_probability` is strictly `false` (bounded heuristic score, not statistical probability).
+- `recommended_action` uses a closed action/target enum with zero shell commands, executable arguments, credentials, or URLs.
+- Structurally valid citations verify existence, `query_id`, status, and numeric consistency against actual snapshot observations; they do **not** prove semantic root-cause correctness.

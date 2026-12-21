@@ -59,9 +59,9 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 
 **Objective:** Build the Python AI investigation service that inspects incident evidence via read-only tools and returns structured, schema-validated RCA proposals.
 
-* [ ] Define strict JSON/OpenAPI contract in `contracts/` for investigation requests, read-only diagnostic tool responses, and RCA proposals.
-* [ ] Implement Python investigation agent in `agents/` (LangGraph workflow with bounded step/timeout budget and read-only tools querying Go control-plane metrics/logs/topology APIs).
-* [ ] Enforce strict output schema validation (`affected_component`, `root_cause_summary`, `evidence_citations`, `confidence`, `recommended_action`).
+* [x] Define strict JSON/OpenAPI contract in `contracts/` for investigation requests, read-only diagnostic tool responses, and RCA proposals. *(v1.0 Draft 2020-12 schemas for `evidence-snapshot`, `investigation-request`, and `rca-proposal` complete in Phases 8.1–8.2 [`ADR-026`, `ADR-027`, `EV-030`, `EV-031`].)*
+* [ ] Implement Python investigation agent in `agents/` (LangGraph workflow with bounded step/timeout budget and read-only tools querying Go control-plane metrics/logs/topology APIs). *(FastAPI foundation, async validated Go evidence client, and anti-hindsight context builder complete in Phase 8.2; LangGraph workflow & LLM integration pending.)*
+* [x] Enforce strict output schema validation (`affected_component`, `root_cause_summary`, `evidence_citations`, `confidence`, `recommended_action`). *(Deterministic Pydantic + Draft 2020-12 + citation/value/digest validator implemented and tested in `agents/investigator/validator.py` [`EV-031`].)*
 * [ ] Build deterministic unit tests (mocked tool outputs) and an offline replay eval suite using saved incident fixtures.
 * [ ] Connect Go incident manager to dispatch `OPEN` incidents to the Python investigation endpoint and store RCA results in PostgreSQL.
 

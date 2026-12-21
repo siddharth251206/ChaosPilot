@@ -1,0 +1,60 @@
+"""Environment-driven configuration for the Python investigation service."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from urllib.parse import urlparse
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Immutable runtime settings for the read-only investigation service."""
+
+    go_api_base_url: str = "http://127.0.0.1:8080"
+    http_timeout_seconds: float = 5.0
+    operation_timeout_seconds: float = 12.0
+    max_response_bytes: int = 2 * 1024 * 1024  # 2 MiB
+    max_samples_in_context: int = 25
+    log_level: str = "INFO"
+
+    def __post_init__(self) -> None:
+        base = self.go_api_base_url.strip()
+        if not base:
+            raise ValueError("CHAOSPILOT_GO_API_BASE_URL must not be empty")
+        parsed = urlparse(base)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("CHAOSPILOT_GO_API_BASE_URL must be a valid http/https URL")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("CHAOSPILOT_GO_API_BASE_URL must not embed credentials")
+        if parsed.query or parsed.fragment:
+            raise ValueError("CHAOSPILOT_GO_API_BASE_URL must not include query or fragment")
+        object.__setattr__(self, "go_api_base_url", base.rstrip("/"))
+
+        if self.http_timeout_seconds <= 0 or self.http_timeout_seconds > 60:
+            raise ValueError("http_timeout_seconds must be in (0, 60]")
+        if self.operation_timeout_seconds <= 0 or self.operation_timeout_seconds > 120:
+            raise ValueError("operation_timeout_seconds must be in (0, 120]")
+        if self.operation_timeout_seconds < self.http_timeout_seconds:
+            raise ValueError("operation_timeout_seconds must be >= http_timeout_seconds")
+        if self.max_response_bytes < 1024 or self.max_response_bytes > 10 * 1024 * 1024:
+            raise ValueError("max_response_bytes must be between 1 KiB and 10 MiB")
+        if self.max_samples_in_context < 1 or self.max_samples_in_context > 121:
+            raise ValueError("max_samples_in_context must be between 1 and 121")
+        level = self.log_level.strip().upper()
+        if level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
+            raise ValueError(f"invalid log level: {self.log_level!r}")
+        object.__setattr__(self, "log_level", level)
+
+
+def load_settings(env: dict[str, str] | None = None) -> Settings:
+    """Load validated Settings from the provided environment mapping or os.environ."""
+    src = env if env is not None else os.environ
+    return Settings(
+        go_api_base_url=src.get("CHAOSPILOT_GO_API_BASE_URL", "http://127.0.0.1:8080"),
+        http_timeout_seconds=float(src.get("CHAOSPILOT_INVESTIGATOR_HTTP_TIMEOUT_S", "5.0")),
+        operation_timeout_seconds=float(src.get("CHAOSPILOT_INVESTIGATOR_OP_TIMEOUT_S", "12.0")),
+        max_response_bytes=int(src.get("CHAOSPILOT_INVESTIGATOR_MAX_RESPONSE_BYTES", str(2 * 1024 * 1024))),
+        max_samples_in_context=int(src.get("CHAOSPILOT_INVESTIGATOR_MAX_SAMPLES", "25")),
+        log_level=src.get("CHAOSPILOT_LOG_LEVEL", "INFO"),
+    )

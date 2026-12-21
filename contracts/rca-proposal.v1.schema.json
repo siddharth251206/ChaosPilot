@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharth251206/ChaosPilot/contracts/rca-proposal.v1.schema.json",
+  "title": "ChaosPilot RCA Proposal (v1.0)",
+  "description": "Strict output contract for structured root-cause investigation proposals produced by the Python investigation plane. Recommendations are untrusted proposals only and must never contain shell commands, executable arguments, credentials, or arbitrary URLs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "opening_event_id",
+    "snapshot_id",
+    "evidence_content_digest",
+    "assessment_status",
+    "root_cause_summary",
+    "affected_component",
+    "dependency_path",
+    "confidence",
+    "evidence_citations",
+    "alternative_hypotheses",
+    "uncertainty_notes",
+    "recommended_action"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$"
+    },
+    "opening_event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^evid-[0-9a-f]{64}$"
+    },
+    "evidence_content_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "SHA-256 digest over the canonical model-facing evidence payload, binding this proposal to exact immutable inputs."
+    },
+    "assessment_status": {
+      "type": "string",
+      "enum": [
+        "supported_hypothesis",
+        "inconclusive",
+        "insufficient_evidence"
+      ]
+    },
+    "root_cause_summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "affected_component": {
+      "type": "string",
+      "enum": [
+        "order-service",
+        "payment-service",
+        "order-service->payment-service",
+        "unknown"
+      ]
+    },
+    "dependency_path": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "string",
+        "enum": [
+          "order-service",
+          "payment-service"
+        ]
+      }
+    },
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score", "is_calibrated_probability", "rationale"],
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0,
+          "description": "Bounded heuristic confidence score; NOT a calibrated statistical probability."
+        },
+        "is_calibrated_probability": { "const": false },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "evidence_citations": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "citation_id",
+          "query_id",
+          "observation_summary",
+          "referenced_status"
+        ],
+        "properties": {
+          "citation_id": {
+            "type": "string",
+            "pattern": "^cit-[0-9a-f]{64}$"
+          },
+          "query_id": {
+            "type": "string",
+            "enum": [
+              "availability",
+              "request_rate",
+              "error_ratio_5xx",
+              "http_p95_latency",
+              "dependency_p95_latency",
+              "dependency_outcome_rates"
+            ]
+          },
+          "observation_summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "referenced_status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "missing",
+              "non_finite",
+              "partial",
+              "query_error",
+              "invalid_domain",
+              "ambiguous"
+            ]
+          },
+          "referenced_value": {
+            "type": "number",
+            "description": "Optional finite numeric value drawn from the cited series summary (e.g. max, last, or mean)."
+          },
+          "referenced_timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Optional UTC RFC3339Nano timestamp matching an actual sample or summary endpoint in the cited series."
+          }
+        }
+      }
+    },
+    "alternative_hypotheses": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["summary", "why_not_primary"],
+        "properties": {
+          "summary": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "why_not_primary": { "type": "string", "minLength": 1, "maxLength": 512 }
+        }
+      }
+    },
+    "uncertainty_notes": {
+      "type": "array",
+      "maxItems": 16,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "recommended_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_type", "target_component", "rationale"],
+      "properties": {
+        "action_type": {
+          "type": "string",
+          "enum": [
+            "no_action_escalate",
+            "observe_and_verify",
+            "investigate_dependency",
+            "restart_service",
+            "enable_circuit_breaker"
+          ]
+        },
+        "target_component": {
+          "type": "string",
+          "enum": [
+            "order-service",
+            "payment-service",
+            "none"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "assessment_status": { "const": "supported_hypothesis" } },
+        "required": ["assessment_status"]
+      },
+      "then": {
+        "properties": {
+          "evidence_citations": { "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "assessment_status": { "const": "insufficient_evidence" } },
+        "required": ["assessment_status"]
+      },
+      "then": {
+        "properties": {
+          "recommended_action": {
+            "properties": {
+              "action_type": { "const": "no_action_escalate" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

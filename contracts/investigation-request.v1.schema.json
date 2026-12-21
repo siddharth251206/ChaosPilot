@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharth251206/ChaosPilot/contracts/investigation-request.v1.schema.json",
+  "title": "ChaosPilot Investigation Request (v1.0)",
+  "description": "Strict read-only request contract sent to the Python investigation service to prepare a deterministic, episode-scoped diagnostic context. Does not trigger LLMs or recovery actions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "opening_event_id"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "description": "Explicit contract schema version."
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$",
+      "description": "Identifier of the target incident."
+    },
+    "opening_event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$",
+      "description": "Deterministic event_id of the anomaly_opened event anchoring the investigation window."
+    },
+    "mode": {
+      "type": "string",
+      "const": "prepare_only",
+      "default": "prepare_only",
+      "description": "Closed execution mode for Phase 8.2 (deterministic context preparation only; no LLM or actuator execution)."
+    }
+  }
+}

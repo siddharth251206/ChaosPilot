@@ -540,3 +540,26 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * `current_metadata` is still live storage state (clearly flagged `is_historical_snapshot: false`).
   * **Live verified (`EV-030`, [evidence/phase8-diagnostic-evidence/](evidence/phase8-diagnostic-evidence/README.md)):** Both Exp 013 & Exp 014 live snapshots passed Draft 2020-12 schema validation (`0` errors), SHA-256 ID checks (`16/16`), repeat-fetch stability, and negative checks (`400`/`404`/`405`/`HEAD`). Follow-up fixes added millisecond truncation on `QueryRange` `start`/`end` (fixing dropped Exp 014 anchor sample) and optional `events.prior_background_events` (separating events `< window.start`). Rebuilding the running container to serve those two fixes remains pending.
 * **Revisit Trigger:** When Milestone 3 connects the Python LangGraph investigator (verify real historical snapshots against Experiments 013/014 and refine window/rate parameters if needed) or when a safe read-only log collector is introduced.
+
+---
+
+## ADR-027: Python Investigation Service Foundation, Anti-Hindsight Context, and RCA Citation Contracts
+
+* **Status:** Accepted
+* **Date:** 2026-12-21
+* **Context:** Phase 8.1 (`a7f90ca`, `EV-030`) delivered and live-verified the episode-scoped Go diagnostic evidence endpoint (`GET /api/v1/incidents/{incident_id}/evidence?opening_event_id=...`). Phase 8.2 establishes the Python 3.12 investigation plane boundary (`agents/`), strict cross-language investigation/RCA contracts, and deterministic citation validation **before** introducing LangGraph or LLM inference.
+* **Decision:**
+  * Build `agents/investigator/` using Python `3.12.3` in an untracked virtual environment (`agents/.venv`) with pinned dependencies: `fastapi==0.168.3`, `uvicorn==0.58.0`, `pydantic==2.14.4`, `httpx==0.29.0`, `jsonschema==4.26.0`, plus dev dependencies `pytest==9.2.0`, `pytest-asyncio==1.5.0`, `ruff==0.17.8`.
+  * Define strict Draft 2020-12 contracts [contracts/investigation-request.v1.schema.json](contracts/investigation-request.v1.schema.json) (`mode: "prepare_only"`) and [contracts/rca-proposal.v1.schema.json](contracts/rca-proposal.v1.schema.json) (`assessment_status`: `supported_hypothesis`/`inconclusive`/`insufficient_evidence`, bounded `confidence.score` with `is_calibrated_probability: false`, closed `recommended_action` enum without commands/args/URLs/credentials).
+  * **Exact nanosecond timestamp preservation:** Keep all UTC timestamps as validated `str` values inside Pydantic models and compare them using integer epoch nanoseconds (`parse_rfc3339_ns`) so Python `datetime` microsecond truncation never silently alters identity or cutoffs.
+  * **Validated async Go client (`EvidenceClient`):** Enforces configured base URL without embedded credentials/query, strict ID regex checks before network calls, per-request + overall `asyncio.wait_for` timeouts, streaming byte cap (`2 MiB`), Draft 2020-12 schema validation, Pydantic validation, identity echo cross-check, and sanitized errors (`400`/`404`/`503`/timeout/malformed).
+  * **Anti-hindsight & anti-injection context (`build_investigation_context`):** Strips `incident_context.current_metadata` (and its disclaimer line) completely, strips prior closed-episode events strictly `< window.start` (whether from `events.items` or `prior_background_events`), wraps external strings in `UntrustedText(treat_as_instructions=False)`, separates `observed_facts` / `derived_metric_summaries` / `configured_topology` / `missing_evidence` / `uncertain_observations`, and computes canonical **`evidence_content_digest`** (`sha256:...`) distinct from `snapshot_id` (scope ID ≠ content equality).
+  * **Deterministic citation validation (`validate_rca_proposal`):** Enforces schema, exact incident/episode/snapshot/`evidence_content_digest` match, real `citation_id` existence, matching `query_id`/`referenced_status`, finite numeric value agreement with summary or valid samples, closed configured target allowlist, and unsafe URL/shell-pattern rejection.
+* **Alternatives Considered:**
+  * *Adding LangGraph + LLM API calls immediately:* Couples probabilistic reasoning bugs with boundary/contract bugs and hinders deterministic offline verification.
+  * *Using Python `datetime` fields:* Truncates Go `RFC3339Nano` timestamps to microseconds, risking subtle cutoff/identity mismatches.
+  * *Relying on `snapshot_id` alone for reproducibility:* `snapshot_id` encodes scope/window only; two collections with differing retained samples would share `snapshot_id` without `evidence_content_digest`.
+* **Trade-offs & Consequences:**
+  * **Structural citation validity ≠ semantic proof:** Validating that a `citation_id` and number exist in the snapshot prevents fabricated citations, not faulty causal reasoning — semantic accuracy awaits offline replay evaluations.
+  * Loopback-only unauthenticated MVP service; no LangGraph, LLM calls, Docker socket access, or recovery execution exist yet.
+* **Revisit Trigger:** Next phase adding bounded LangGraph orchestration with pluggable/mocked LLM adapter and offline replay evaluations over Experiment 010–014 fixtures.
