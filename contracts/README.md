@@ -13,6 +13,7 @@ This directory holds explicit, versioned JSON Schema (Draft 2020-12) payloads de
 | [rca-proposal.v1.schema.json](rca-proposal.v1.schema.json) | Structured RCA output proposal contract (bounded uncalibrated confidence, closed safe action enum, required citations for `supported_hypothesis`, `no_action_escalate` for `insufficient_evidence`). | `agents/investigator/models.py`, `agents/investigator/validator.py` |
 | [investigation-execution-request.v1.schema.json](investigation-execution-request.v1.schema.json) | Execution request contract for `POST /api/v1/investigations` (`mode: "investigate"`). | `agents/investigator/models.py`, `agents/investigator/app.py` |
 | [investigation-result.v1.schema.json](investigation-result.v1.schema.json) | Explicit LangGraph investigation outcome (`completed` / `insufficient_evidence` / `failed`, closed `failure_reason` enum, `attempts`, `proposal` iff `completed`). | `agents/investigator/models.py`, `agents/investigator/graph.py` |
+| [investigation-record.v1.schema.json](investigation-record.v1.schema.json) | Durable Go/PostgreSQL investigation revision record (`logical_scope_key` vs `investigation_id`, frozen evidence digest, honest nullable telemetry, proposal strictly separate from `recovery_actions`). | `services/api/internal/investigation`, `services/api/internal/storage/postgres` |
 
 ## Contract Boundaries & Versioning
 
@@ -86,3 +87,10 @@ Standardized error payload: `{"error":"<code_slug>","message":"<sanitized_messag
 - `confidence.is_calibrated_probability` is strictly `false` (bounded heuristic score, not statistical probability).
 - `recommended_action` uses a closed action/target enum with zero shell commands, executable arguments, credentials, or URLs.
 - Structurally valid citations verify existence, `query_id`, status, and numeric consistency against actual snapshot observations; they do **not** prove semantic root-cause correctness.
+
+## Durable Investigation Records & Cross-Language Digest Rules (Phase 8.5.1, `ADR-030`)
+
+- **Pre-execution preparation vs. paid model execution:** Phase 8.5.2 will pass the exact **frozen** prepared evidence context (hashed by `evidence_content_digest`) to execution rather than letting Python re-fetch mutable evidence after the digest is computed.
+- **Canonical digest compatibility:** Python's `context_builder._compute_content_digest` computes `sha256:` over UTF-8 compact sorted JSON (`sort_keys=True`, `separators=(",",":")`, `ensure_ascii=False`, `exclude_none=True`). Any Go cross-check verifier must match that exact canonicalization.
+- **Logical scope key vs. execution attempt:** `logical_scope_key` (`lsk-<64 hex>`) identifies `(schema_version, incident_id, opening_event_id, evidence_content_digest, prompt_version, provider_name, configured_model, execution_config_digest)`; `investigation_id` (`inv-<32 hex>`) identifies one individual execution attempt/revision.
+- **Not exactly-once LLM execution:** A Go-to-Python timeout or expired lease marks the record `UNCERTAIN` — it does **not** prove the remote model was never invoked.

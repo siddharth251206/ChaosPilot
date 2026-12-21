@@ -613,3 +613,31 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Directly tracking REST contract fields requires explicit parsing of `candidates`/`finishReason`/`usageMetadata`, which is concise (~220 lines) and fully tested with `httpx.MockTransport`.
   * **Live verification recorded (`EV-034`, [evidence/phase8-gemini-live/](evidence/phase8-gemini-live/README.md)):** Two manual live runs with `gemini-3.5-flash-lite` completed in `1` attempt / `0` retries / `3` exact citations each (`Exp 013`: `6833.233 ms`, `25658` in / `1217` out; `Exp 014`: `4338.180 ms`, `22644` in / `1242` out). Added async-safe per-run `_RunTracker` fixing zeroed attempt counters on interrupted executions (`model_requests_initiated` vs `model_responses_completed`). Sample size `n=2` does not establish statistical accuracy, calibrated confidence, `MTTI`, or monetary cost.
 * **Revisit Trigger:** After manual live runs on Experiments 013 & 014 evaluate real Gemini output quality, token usage, latency, and `responseJsonSchema` compatibility across chosen model versions.
+
+---
+
+## ADR-030: Durable Investigation Revisions, Frozen Evidence Split, and Lease Fencing
+
+* **Status:** Accepted
+* **Date:** 2026-12-21
+* **Context:** Phase 8.4 (`4089cae`, `EV-034`) verified live Gemini RCA generation (`2/2` runs on `gemini-3.5-flash-lite`, mean `5585.7065 ms`, mean `24151.0` input tokens). Before introducing Go-to-Python orchestration (Phase 8.5.2), Phase 8.5.1 establishes the durable PostgreSQL domain and repository under Go's authoritative ownership.
+* **Decision:**
+  * **Two-stage split (Preparation vs. Execution):** Preparation produces a bounded frozen evidence context and canonical `evidence_content_digest` (`sha256:<64 hex>`, `exclude_none=True`, sorted compact JSON). Execution (Phase 8.5.2) will send that **exact frozen context** to Python rather than allowing Python to independently re-fetch potentially different data after the digest was computed.
+  * **Composite foreign key & additive migration `0003`:** [deploy/postgres/migrations/0003_incident_investigations.sql](deploy/postgres/migrations/0003_incident_investigations.sql) adds a unique constraint on `incident_anomalies(incident_id, opening_event_id)` and enforces `FOREIGN KEY (incident_id, opening_event_id) REFERENCES incident_anomalies` on `incident_investigations`, making cross-incident anomaly references impossible at the DB layer (`23503`). Existing migrations `0001`/`0002` and historical incident rows remain untouched.
+  * **Logical scope key vs. execution attempt identity:**
+    * `logical_scope_key` (`lsk-<64 hex>`) hashes `(schema_version, incident_id, opening_event_id, evidence_content_digest, prompt_version, provider_name, configured_model, execution_config_digest)`.
+    * `investigation_id` (`inv-<32 hex>`) uniquely identifies one execution revision/attempt.
+    * Completed historical records are immutable and never overwritten; fresh runs create linked revisions (`revision`, `previous_investigation_id`, `attempt_number`). A partial unique index enforces at most one active (`QUEUED`/`RUNNING`) execution per episode.
+    * Re-requesting an already `COMPLETED` scope replays the stored record (`0` duplicate paid calls) unless `AuthorizeNewRevision=true` with explicit `authorization_reason`. Rerunning after `FAILED`/`TIMED_OUT`/`UNCERTAIN` **requires explicit operator authorization** (`ErrAuthorizationRequired`).
+  * **Crash safety & fencing:** Claiming `QUEUED → RUNNING` issues a 128-bit `owner_token` and `lease_expires_at`. `FinalizeInvestigation` enforces `expected_version`, exact `owner_token`, **and** active lease validity (`completedAt < lease_expires_at` plus SQL `WHERE lease_expires_at > $18`) so expired workers are rejected (`ErrLeaseExpired`) even before `ReconcileExpiredLeases` sweeps the row. Expired `RUNNING` leases reconcile to **`UNCERTAIN`** (never auto-returning to `QUEUED`), rejecting late owners and preventing blind duplicate paid LLM calls. No PostgreSQL transaction is ever held open across external HTTP/LLM calls.
+  * **Frozen context digest integrity:** The database CHECK enforces structural equality `frozen_context_digest = evidence_content_digest`; byte-level SHA-256 verification against exact UTF-8 canonical JSON payload bytes is enforced in Go by `investigation.VerifyFrozenContextDigest` (Phase 8.5.2 orchestration).
+  * **Honest nullable telemetry & DB guards:** Attempt counters (`evidence_fetches`, `model_requests_initiated`, `model_responses_completed`, `validation_retries`) and provider usage counts (`prompt`/`output`/`thought`/`cached`/`total`) are nullable (`NULL` = unknown/unreported, never coerced to `0`). `duration_ms` rejects negative, `NaN`, `+Inf`, and `-Inf` values at the DB layer (`23514`). A Go-to-Python transport timeout does **not** prove Gemini was never called — this design is **not** exactly-once LLM execution.
+  * **Least-privilege & audit compatibility:** `chaospilot_app` receives `SELECT, INSERT, UPDATE` on `incident_investigations` (no `DELETE`/`TRUNCATE`/`DDL`); `incident_events` remains append-only (`SELECT, INSERT`). Both `server/incidents.go` and `evidence/collector.go` allowlist safe `investigation_*` audit fields without exposing prompts, keys, headers, or raw errors.
+* **Alternatives Considered:**
+  * *One mutable investigation row per incident:* Loses distinct episode history (e.g., Exp 013 timeout vs Exp 014 latency-only inside the same incident).
+  * *Automatically re-queueing expired `RUNNING` leases:* Risks duplicate paid LLM calls when the remote request actually succeeded after lease expiry.
+  * *Holding a DB row lock during the `30s` LLM call:* Exhausts the bounded `pgxpool` (`MaxConns=5`).
+* **Trade-offs & Consequences:**
+  * Marking expired leases `UNCERTAIN` favors cost safety over automatic retry throughput.
+  * Go-to-Python HTTP orchestration, frozen evidence transport, and public investigation HTTP endpoints are intentionally deferred to Phase 8.5.2. Main DB migration `0003` is **not** applied until developer approval.
+* **Revisit Trigger:** Phase 8.5.2 when wiring frozen-context Go→Python orchestration, or when implementing Milestone 4 `recovery_actions` (separate table, never coupled directly to `proposal_payload`).

@@ -1,0 +1,7 @@
+=== RUN   TestLivePostgresIncidentRepositorySuite
+--- PASS: TestLivePostgresIncidentRepositorySuite (0.13s)
+=== RUN   TestLivePostgresInvestigationsSuite
+--- PASS: TestLivePostgresInvestigationsSuite (0.14s)
+=== RUN   TestLivePostgresPaginationQueries
+--- PASS: TestLivePostgresPaginationQueries (0.16s)
+PASS

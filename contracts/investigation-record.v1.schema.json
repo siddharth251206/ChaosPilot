@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharth251206/ChaosPilot/contracts/investigation-record.v1.schema.json",
+  "title": "ChaosPilot Durable Investigation Record (v1.0)",
+  "description": "Versioned contract for a durable investigation execution revision persisted by the Go control plane. Separates logical investigation scope identity from execution attempt identity, preserves honest nullable telemetry, and keeps AI proposals separate from authorized recovery actions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "investigation_id",
+    "incident_id",
+    "opening_event_id",
+    "logical_scope_key",
+    "revision",
+    "attempt_number",
+    "status",
+    "snapshot_id",
+    "evidence_content_digest",
+    "frozen_context_digest",
+    "preparation_completed_at",
+    "prompt_version",
+    "provider_name",
+    "configured_model",
+    "execution_config_digest",
+    "telemetry",
+    "uncertainty_notes",
+    "requested_at",
+    "updated_at",
+    "version"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "investigation_id": {
+      "type": "string",
+      "pattern": "^inv-[0-9a-f]{32,64}$"
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$"
+    },
+    "opening_event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$"
+    },
+    "logical_scope_key": {
+      "type": "string",
+      "pattern": "^lsk-[0-9a-f]{64}$"
+    },
+    "revision": { "type": "integer", "minimum": 1 },
+    "previous_investigation_id": {
+      "type": "string",
+      "pattern": "^inv-[0-9a-f]{32,64}$"
+    },
+    "attempt_number": { "type": "integer", "minimum": 1 },
+    "authorization_reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "COMPLETED",
+        "INSUFFICIENT_EVIDENCE",
+        "FAILED",
+        "TIMED_OUT",
+        "UNCERTAIN"
+      ]
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^evid-[0-9a-f]{64}$"
+    },
+    "evidence_content_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "frozen_context_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "preparation_completed_at": { "type": "string", "format": "date-time" },
+    "prompt_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "provider_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "configured_model": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "execution_config_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "model_version": { "type": "string", "maxLength": 128 },
+    "finish_reason": { "type": "string", "maxLength": 64 },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "evidence_fetches": { "type": ["integer", "null"], "minimum": 0 },
+        "model_requests_initiated": { "type": ["integer", "null"], "minimum": 0 },
+        "model_responses_completed": { "type": ["integer", "null"], "minimum": 0 },
+        "validation_retries": { "type": ["integer", "null"], "minimum": 0 },
+        "prompt_tokens": { "type": ["integer", "null"], "minimum": 0 },
+        "output_tokens": { "type": ["integer", "null"], "minimum": 0 },
+        "thought_tokens": { "type": ["integer", "null"], "minimum": 0 },
+        "cached_tokens": { "type": ["integer", "null"], "minimum": 0 },
+        "total_tokens": { "type": ["integer", "null"], "minimum": 0 },
+        "duration_ms": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "failure_reason": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "error_detail": { "type": "string", "maxLength": 1024 },
+    "proposal_payload": { "type": "object" },
+    "uncertainty_notes": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "requested_at": { "type": "string", "format": "date-time" },
+    "started_at": { "type": "string", "format": "date-time" },
+    "completed_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "version": { "type": "integer", "minimum": 1 }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "COMPLETED" } }, "required": ["status"] },
+      "then": {
+        "required": ["started_at", "completed_at", "proposal_payload"],
+        "not": { "required": ["failure_reason"] }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": { "enum": ["INSUFFICIENT_EVIDENCE", "FAILED", "TIMED_OUT", "UNCERTAIN"] }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["completed_at", "failure_reason"],
+        "not": { "required": ["proposal_payload"] }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "QUEUED" } }, "required": ["status"] },
+      "then": {
+        "not": {
+          "anyOf": [
+            { "required": ["started_at"] },
+            { "required": ["completed_at"] },
+            { "required": ["proposal_payload"] },
+            { "required": ["failure_reason"] }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -48,6 +48,25 @@ var (
 		"reason":      true,
 		"version":     true,
 	}
+	allowedInvestigationPayloadFields = map[string]bool{
+		"investigation_id":        true,
+		"incident_id":             true,
+		"opening_event_id":        true,
+		"logical_scope_key":       true,
+		"revision":                true,
+		"attempt_number":          true,
+		"status":                  true,
+		"failure_reason":          true,
+		"snapshot_id":             true,
+		"evidence_content_digest": true,
+		"prompt_version":          true,
+		"provider_name":           true,
+		"configured_model":        true,
+		"model_version":           true,
+		"occurred_at":             true,
+		"version":                 true,
+		"authorization_reason":    true,
+	}
 
 	defaultDisclaimers = []string{
 		"Missing, empty, or non-finite evidence is NOT zero, healthy, or proof of any root cause.",
@@ -373,6 +392,10 @@ func (c *Collector) collectCutoffEvents(ctx context.Context, incidentID string, 
 			if recUTC.After(cutoff) {
 				reachedCutoff = true
 				break
+			}
+			// Never contaminate historical operational evidence with control-plane investigation audit events.
+			if strings.HasPrefix(ev.EventType, "investigation_") {
+				continue
 			}
 			// Guard against nanosecond vs microsecond boundary leakage inside anomaly JSONB payloads.
 			eventInstant := recUTC
@@ -1084,6 +1107,10 @@ func sanitizeEventPayload(eventType string, raw json.RawMessage) json.RawMessage
 		allowed = allowedAnomalyPayloadFields
 	case "lifecycle_transition":
 		allowed = allowedTransitionPayloadFields
+	case "investigation_created", "investigation_claimed", "investigation_completed",
+		"investigation_insufficient_evidence", "investigation_failed",
+		"investigation_timed_out", "investigation_uncertain":
+		allowed = allowedInvestigationPayloadFields
 	default:
 		return json.RawMessage(`{}`)
 	}

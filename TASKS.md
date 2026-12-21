@@ -63,7 +63,7 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 * [ ] Implement Python investigation agent in `agents/` (LangGraph workflow with bounded step/timeout budget and read-only tools querying Go control-plane metrics/logs/topology APIs). *(FastAPI foundation, async Go client, anti-hindsight context [`EV-031`], bounded `langgraph==1.3.5` `StateGraph` [`EV-032`], and opt-in Gemini REST adapter [`EV-033`, `EV-034`, `ADR-029`, `2/2` live runs verified] complete; durable Go persistence, async dispatch, and broader offline replay evals pending Phase 8.5+.)*
 * [x] Enforce strict output schema validation (`affected_component`, `root_cause_summary`, `evidence_citations`, `confidence`, `recommended_action`). *(Deterministic Pydantic + Draft 2020-12 + citation/value/digest validator implemented and tested in `agents/investigator/validator.py` [`EV-031`].)*
 * [ ] Build deterministic unit tests (mocked tool outputs) and an offline replay eval suite using saved incident fixtures.
-* [ ] Connect Go incident manager to dispatch `OPEN` incidents to the Python investigation endpoint and store RCA results in PostgreSQL.
+* [ ] Connect Go incident manager to dispatch `OPEN` incidents to the Python investigation endpoint and store RCA results in PostgreSQL. *(Durable investigation schema `0003`, domain model, and fenced PostgreSQL repository isolated-DB verified in Phase 8.5.1 [`ADR-030`, `EV-035`]; frozen-context Go→Python HTTP orchestration, endpoints, and automatic dispatch pending Phase 8.5.2+.)*
 
 **Acceptance Criteria:**
 * All deterministic Python unit tests and offline replay evals pass without calling unmocked external recovery actuators.

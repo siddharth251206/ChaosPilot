@@ -93,7 +93,7 @@ SELECT t.tbl,
        has_table_privilege(:'role', 'public.' || t.tbl, 'UPDATE')   AS upd,
        has_table_privilege(:'role', 'public.' || t.tbl, 'DELETE')   AS del,
        has_table_privilege(:'role', 'public.' || t.tbl, 'TRUNCATE') AS trunc
-  FROM (VALUES ('incidents'), ('incident_anomalies'), ('incident_events'), ('schema_migrations')) AS t(tbl)
+  FROM (VALUES ('incidents'), ('incident_anomalies'), ('incident_events'), ('incident_investigations'), ('schema_migrations')) AS t(tbl)
  WHERE to_regclass('public.' || t.tbl) IS NOT NULL
  ORDER BY t.tbl;
 
@@ -158,6 +158,11 @@ SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_role') \gexec
 SELECT format('REVOKE ALL ON TABLE incidents, incident_anomalies, incident_events, schema_migrations FROM PUBLIC, %I', :'app_role') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE ON TABLE incidents TO %I', :'app_role') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE ON TABLE incident_anomalies TO %I', :'app_role') \gexec
+-- incident_investigations stores durable investigation revisions & telemetry (no DELETE/TRUNCATE/DDL).
+SELECT CASE WHEN to_regclass('public.incident_investigations') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE incident_investigations FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE incident_investigations TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
 -- incident_events is append-only for the application role (no UPDATE/DELETE/TRUNCATE).
 SELECT format('GRANT SELECT, INSERT ON TABLE incident_events TO %I', :'app_role') \gexec
 -- Sequence privilege for incident_anomalies.id BIGSERIAL inserts.
