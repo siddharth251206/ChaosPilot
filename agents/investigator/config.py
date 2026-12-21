@@ -17,6 +17,12 @@ class Settings:
     max_response_bytes: int = 2 * 1024 * 1024  # 2 MiB
     max_samples_in_context: int = 25
     log_level: str = "INFO"
+    gemini_enabled: bool = False
+    gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com"
+    gemini_timeout_seconds: float = 15.0
+    gemini_max_output_tokens: int = 2048
 
     def __post_init__(self) -> None:
         base = self.go_api_base_url.strip()
@@ -46,6 +52,21 @@ class Settings:
             raise ValueError(f"invalid log level: {self.log_level!r}")
         object.__setattr__(self, "log_level", level)
 
+        if self.gemini_enabled:
+            if not self.gemini_api_key.strip():
+                raise ValueError("CHAOSPILOT_GEMINI_API_KEY must be set when CHAOSPILOT_GEMINI_ENABLED=true")
+            if not self.gemini_model.strip():
+                raise ValueError("CHAOSPILOT_GEMINI_MODEL must be set when CHAOSPILOT_GEMINI_ENABLED=true")
+
+
+def _parse_bool(raw: str) -> bool:
+    norm = raw.strip().lower()
+    if norm in ("1", "true", "yes"):
+        return True
+    if norm in ("0", "false", "no", ""):
+        return False
+    raise ValueError(f"invalid boolean value: {raw!r}")
+
 
 def load_settings(env: dict[str, str] | None = None) -> Settings:
     """Load validated Settings from the provided environment mapping or os.environ."""
@@ -57,4 +78,10 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         max_response_bytes=int(src.get("CHAOSPILOT_INVESTIGATOR_MAX_RESPONSE_BYTES", str(2 * 1024 * 1024))),
         max_samples_in_context=int(src.get("CHAOSPILOT_INVESTIGATOR_MAX_SAMPLES", "25")),
         log_level=src.get("CHAOSPILOT_LOG_LEVEL", "INFO"),
+        gemini_enabled=_parse_bool(src.get("CHAOSPILOT_GEMINI_ENABLED", "false")),
+        gemini_api_key=src.get("CHAOSPILOT_GEMINI_API_KEY", ""),
+        gemini_model=src.get("CHAOSPILOT_GEMINI_MODEL", ""),
+        gemini_base_url=src.get("CHAOSPILOT_GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"),
+        gemini_timeout_seconds=float(src.get("CHAOSPILOT_GEMINI_TIMEOUT_S", "15.0")),
+        gemini_max_output_tokens=int(src.get("CHAOSPILOT_GEMINI_MAX_OUTPUT_TOKENS", "2048")),
     )

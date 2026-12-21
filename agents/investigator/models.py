@@ -389,6 +389,8 @@ FailureReason = Literal[
     "malformed_output",
     "validation_failed",
     "provider_error",
+    "provider_refusal",
+    "output_truncated",
     "timeout",
     "budget_exhausted",
     "canceled",
@@ -406,6 +408,28 @@ class InvestigationAttempts(StrictModel):
     evidence_fetches: int = Field(ge=0)
     model_attempts: int = Field(ge=0)
     validation_retries: int = Field(ge=0)
+    model_requests_initiated: int | None = Field(default=None, ge=0)
+    model_responses_completed: int | None = Field(default=None, ge=0)
+
+
+class UsageMetadataModel(StrictModel):
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    output_tokens: int | None = Field(default=None, ge=0)
+    thought_tokens: int | None = Field(default=None, ge=0)
+    cached_tokens: int | None = Field(default=None, ge=0)
+    total_tokens: int | None = Field(default=None, ge=0)
+
+
+class InvestigationTelemetry(StrictModel):
+    prompt_version: str
+    provider_name: str | None = None
+    configured_model: str | None = None
+    model_version: str | None = None
+    finish_reason: str | None = None
+    duration_ms: float = Field(ge=0)
+    provider_outcome: str
+    validation_outcome: str
+    usage: UsageMetadataModel | None = None
 
 
 class InvestigationResult(StrictModel):
@@ -422,6 +446,7 @@ class InvestigationResult(StrictModel):
     attempts: InvestigationAttempts
     proposal: RCAProposal | None = None
     uncertainty_notes: list[str] = Field(default_factory=list)
+    telemetry: InvestigationTelemetry | None = None
 
     @model_validator(mode="after")
     def check_result_invariants(self) -> InvestigationResult:

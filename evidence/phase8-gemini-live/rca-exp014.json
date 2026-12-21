@@ -1,0 +1,92 @@
+{
+    "schema_version": "1.0",
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "opening_event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+    "status": "completed",
+    "snapshot_id": "evid-e74dc4bf0eff33d314c484f35f72c26d9a61d671dde5b9a5b2a7f4a7df361257",
+    "evidence_content_digest": "sha256:3e46014033b216c559ffba576aede0a9edeae417e0e891db7f2ff309f72ad808",
+    "coverage_status": "complete",
+    "data_sufficiency": "sufficient",
+    "attempts": {
+        "evidence_fetches": 1,
+        "model_attempts": 1,
+        "validation_retries": 0
+    },
+    "proposal": {
+        "schema_version": "1.0",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "opening_event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+        "snapshot_id": "evid-e74dc4bf0eff33d314c484f35f72c26d9a61d671dde5b9a5b2a7f4a7df361257",
+        "evidence_content_digest": "sha256:3e46014033b216c559ffba576aede0a9edeae417e0e891db7f2ff309f72ad808",
+        "assessment_status": "supported_hypothesis",
+        "root_cause_summary": "Order service experienced elevated HTTP p95 latency correlating with increased dependency latency when calling payment-service for the create_payment operation.",
+        "affected_component": "order-service",
+        "dependency_path": [
+            "order-service",
+            "payment-service"
+        ],
+        "confidence": {
+            "score": 0.85,
+            "is_calibrated_probability": false,
+            "rationale": "High correlation between order-service HTTP p95 latency and dependency_p95_latency on payment-service during the incident window, while payment-service itself maintains zero 5xx error ratios and normal internal latency."
+        },
+        "evidence_citations": [
+            {
+                "citation_id": "cit-055148e37f1f14a27974a0faf0155aa0e58b20413a507250c9f4b5f2e738daa3",
+                "query_id": "http_p95_latency",
+                "observation_summary": "order-service HTTP p95 latency breached threshold reaching 1.351923076923077 seconds at the end of the window",
+                "referenced_status": "valid",
+                "referenced_value": 1.351923076923077,
+                "referenced_timestamp": "2026-12-21T11:03:39.628999949Z"
+            },
+            {
+                "citation_id": "cit-7430a9a97e7201cc8aa50755071cc0a9523aa234259da78f61e18069c34cf74a",
+                "query_id": "dependency_p95_latency",
+                "observation_summary": "payment-service create_payment dependency p95 latency increased to 1.351923076923077 seconds",
+                "referenced_status": "valid",
+                "referenced_value": 1.351923076923077,
+                "referenced_timestamp": "2026-12-21T11:03:39.628999949Z"
+            },
+            {
+                "citation_id": "cit-3ff541ce8f5845aec6a43d8f07c8e7a8d278b4a3fd97509a225f4460324bd78f",
+                "query_id": "http_p95_latency",
+                "observation_summary": "payment-service internal HTTP p95 latency remained low and stable around 0.00095 seconds",
+                "referenced_status": "valid",
+                "referenced_value": 0.0009499999999999999,
+                "referenced_timestamp": "2026-12-21T11:03:39.628999949Z"
+            }
+        ],
+        "alternative_hypotheses": [
+            {
+                "summary": "Internal resource starvation or thread pool exhaustion within order-service independent of dependencies.",
+                "why_not_primary": "The tight coupling between order-service HTTP p95 latency and payment-service dependency latency indicates the bottleneck lies in the network call to the dependency."
+            }
+        ],
+        "uncertainty_notes": [
+            "Workload logs were deferred, preventing direct inspection of application-level timeout or connection pooling error logs."
+        ],
+        "recommended_action": {
+            "action_type": "investigate_dependency",
+            "target_component": "payment-service",
+            "rationale": "Investigate network connectivity, routing, or upstream resource contention affecting payment-service call execution from order-service."
+        }
+    },
+    "uncertainty_notes": [
+        "Workload logs were deferred, preventing direct inspection of application-level timeout or connection pooling error logs."
+    ],
+    "telemetry": {
+        "prompt_version": "rca-v1.0",
+        "provider_name": "gemini",
+        "configured_model": "gemini-3.5-flash-lite",
+        "model_version": "gemini-3.5-flash-lite",
+        "finish_reason": "STOP",
+        "duration_ms": 4338.18,
+        "provider_outcome": "ok",
+        "validation_outcome": "valid",
+        "usage": {
+            "prompt_tokens": 22644,
+            "output_tokens": 1242,
+            "total_tokens": 23886
+        }
+    }
+}

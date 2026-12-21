@@ -7,7 +7,9 @@ are strictly separated from the injected probabilistic ModelProvider.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
+import time
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
@@ -27,15 +29,27 @@ from investigator.models import (
     FailureReason,
     InvestigationAttempts,
     InvestigationResult,
+    InvestigationTelemetry,
     RCAProposal,
+    UsageMetadataModel,
 )
-from investigator.provider import ModelProvider, ModelRequest, ProviderError, ProviderTimeoutError
+from investigator.prompts import PROMPT_VERSION
+from investigator.provider import (
+    ModelProvider,
+    ModelRequest,
+    ProviderError,
+    ProviderRefusalError,
+    ProviderResponse,
+    ProviderTimeoutError,
+    ProviderTruncatedError,
+    UsageReport,
+)
 from investigator.validator import ProposalValidationError, validate_rca_proposal
 
 
 @dataclass(frozen=True)
 class GraphLimits:
-    """Configurable execution safety bounds (Phase 8.3 provisional defaults)."""
+    """Configurable execution safety bounds (Phase 8.3/8.4 provisional defaults)."""
 
     max_evidence_fetches: int = 1
     max_model_attempts: int = 2
@@ -77,6 +91,33 @@ class InvestigationState(TypedDict, total=False):
     error_detail: str | None
     status: Literal["completed", "insufficient_evidence", "failed"]
     uncertainty_notes: list[str]
+    provider_name: str | None
+    model_version: str | None
+    finish_reason: str | None
+    usage: UsageReport | None
+    provider_outcome: str
+    validation_outcome: str
+
+
+@dataclass
+class _RunTracker:
+    """Async-safe per-run counter preserving accurate progress across timeouts/cancellations."""
+
+    evidence_fetches: int = 0
+    model_requests_initiated: int = 0
+    model_responses_completed: int = 0
+    validation_retries: int = 0
+    provider_name: str | None = None
+    model_version: str | None = None
+    finish_reason: str | None = None
+    usage: UsageReport | None = None
+    provider_outcome: str = "not_run"
+    validation_outcome: str = "not_run"
+
+
+_active_tracker: contextvars.ContextVar[_RunTracker | None] = contextvars.ContextVar(
+    "_active_tracker", default=None
+)
 
 
 def _truncate_utf8(text: str, max_bytes: int) -> str:
@@ -84,6 +125,38 @@ def _truncate_utf8(text: str, max_bytes: int) -> str:
     if len(encoded) <= max_bytes:
         return text
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _add_opt(a: int | None, b: int | None) -> int | None:
+    if a is None and b is None:
+        return None
+    return (a or 0) + (b or 0)
+
+
+def _merge_usage(prev: UsageReport | None, nxt: UsageReport | None) -> UsageReport | None:
+    if prev is None:
+        return nxt
+    if nxt is None:
+        return prev
+    return UsageReport(
+        prompt_tokens=_add_opt(prev.prompt_tokens, nxt.prompt_tokens),
+        output_tokens=_add_opt(prev.output_tokens, nxt.output_tokens),
+        thought_tokens=_add_opt(prev.thought_tokens, nxt.thought_tokens),
+        cached_tokens=_add_opt(prev.cached_tokens, nxt.cached_tokens),
+        total_tokens=_add_opt(prev.total_tokens, nxt.total_tokens),
+    )
+
+
+def _usage_to_model(usage: UsageReport | None) -> UsageMetadataModel | None:
+    if usage is None:
+        return None
+    return UsageMetadataModel(
+        prompt_tokens=usage.prompt_tokens,
+        output_tokens=usage.output_tokens,
+        thought_tokens=usage.thought_tokens,
+        cached_tokens=usage.cached_tokens,
+        total_tokens=usage.total_tokens,
+    )
 
 
 class InvestigationWorkflow:
@@ -103,6 +176,10 @@ class InvestigationWorkflow:
     @property
     def limits(self) -> GraphLimits:
         return self._limits
+
+    def _configured_model_name(self) -> str | None:
+        name = getattr(self._provider, "model_name", None)
+        return name if isinstance(name, str) and name else None
 
     def _build_graph(self) -> Any:
         builder: StateGraph[InvestigationState] = StateGraph(InvestigationState)
@@ -142,6 +219,10 @@ class InvestigationWorkflow:
         fetches = state.get("evidence_fetches", 0)
         if fetches >= self._limits.max_evidence_fetches:
             return {"failure_reason": "budget_exhausted", "error_detail": "evidence fetch budget exhausted"}
+
+        tracker = _active_tracker.get()
+        if tracker is not None:
+            tracker.evidence_fetches = fetches + 1
 
         try:
             snap = await self._evidence_client.fetch_evidence(state["incident_id"], state["opening_event_id"])
@@ -200,6 +281,7 @@ class InvestigationWorkflow:
                 "status": "insufficient_evidence",
                 "failure_reason": "insufficient_evidence",
                 "error_detail": "evidence snapshot lacks sufficient usable metrics for RCA generation",
+                "provider_outcome": "skipped_insufficient_evidence",
                 "uncertainty_notes": list(ctx.context.uncertain_observations)
                 or ["Evidence snapshot is unavailable or contains zero usable metrics."],
             }
@@ -208,6 +290,7 @@ class InvestigationWorkflow:
                 "status": "failed",
                 "failure_reason": "investigator_not_configured",
                 "error_detail": "no model provider is configured for this service",
+                "provider_outcome": "not_configured",
                 "uncertainty_notes": list(ctx.context.uncertain_observations),
             }
         partial_warning = None
@@ -224,14 +307,24 @@ class InvestigationWorkflow:
     async def _node_generate_proposal(self, state: InvestigationState) -> dict[str, Any]:
         attempts = state.get("model_attempts", 0)
         if attempts >= self._limits.max_model_attempts:
-            return {"failure_reason": "budget_exhausted", "error_detail": "model attempt budget exhausted"}
+            return {
+                "failure_reason": "budget_exhausted",
+                "error_detail": "model attempt budget exhausted",
+                "provider_outcome": "budget_exhausted",
+            }
         if self._provider is None:
             return {
                 "failure_reason": "investigator_not_configured",
                 "error_detail": "no model provider is configured",
+                "provider_outcome": "not_configured",
             }
 
         ctx = state["context"]
+        tracker = _active_tracker.get()
+        if tracker is not None:
+            tracker.model_requests_initiated = attempts + 1
+            tracker.provider_outcome = "in_flight"
+
         req = ModelRequest(
             incident_id=state["incident_id"],
             opening_event_id=state["opening_event_id"],
@@ -243,31 +336,88 @@ class InvestigationWorkflow:
             partial_evidence_warning=state.get("partial_evidence_warning"),
         )
         try:
-            raw = await self._provider.generate_rca(req)
+            resp = await self._provider.generate_rca(req)
         except ProviderTimeoutError as exc:
+            if tracker is not None:
+                tracker.provider_outcome = "timeout"
             return {
                 "model_attempts": attempts + 1,
                 "failure_reason": "timeout",
                 "error_detail": _truncate_utf8(str(exc), 512),
+                "provider_outcome": "timeout",
+            }
+        except ProviderRefusalError as exc:
+            if tracker is not None:
+                tracker.model_responses_completed += 1
+                tracker.provider_outcome = "refused"
+            return {
+                "model_attempts": attempts + 1,
+                "failure_reason": "provider_refusal",
+                "error_detail": _truncate_utf8(str(exc), 512),
+                "provider_outcome": "refused",
+            }
+        except ProviderTruncatedError as exc:
+            if tracker is not None:
+                tracker.model_responses_completed += 1
+                tracker.provider_outcome = "truncated"
+            return {
+                "model_attempts": attempts + 1,
+                "failure_reason": "output_truncated",
+                "error_detail": _truncate_utf8(str(exc), 512),
+                "provider_outcome": "truncated",
             }
         except ProviderError as exc:
+            if tracker is not None:
+                tracker.provider_outcome = "error"
             return {
                 "model_attempts": attempts + 1,
                 "failure_reason": "provider_error",
                 "error_detail": _truncate_utf8(str(exc), 512),
+                "provider_outcome": "error",
             }
 
-        if not isinstance(raw, str):
+        if tracker is not None:
+            tracker.model_responses_completed += 1
+
+        if isinstance(resp, ProviderResponse):
+            raw = resp.raw_text
+            provider_name = resp.provider_name
+            model_ver = resp.model_version
+            finish_reason = resp.finish_reason
+            merged_usage = _merge_usage(state.get("usage"), resp.usage)
+            if tracker is not None:
+                tracker.provider_name = provider_name
+                tracker.model_version = model_ver
+                tracker.finish_reason = finish_reason
+                tracker.usage = merged_usage
+                tracker.provider_outcome = "ok"
+        elif isinstance(resp, str):
+            raw = resp
+            provider_name = state.get("provider_name") or "scripted"
+            model_ver = state.get("model_version")
+            finish_reason = state.get("finish_reason")
+            merged_usage = state.get("usage")
+            if tracker is not None:
+                tracker.provider_name = provider_name
+                tracker.provider_outcome = "ok"
+        else:
             return {
                 "model_attempts": attempts + 1,
                 "failure_reason": "malformed_output",
-                "error_detail": "model provider returned non-string output",
+                "error_detail": "model provider returned unsupported output type",
+                "provider_outcome": "malformed",
             }
+
         if len(raw.encode("utf-8")) > self._limits.max_output_bytes:
             return {
                 "model_attempts": attempts + 1,
                 "failure_reason": "budget_exhausted",
                 "error_detail": f"model output exceeded max_output_bytes ({self._limits.max_output_bytes})",
+                "provider_name": provider_name,
+                "model_version": model_ver,
+                "finish_reason": finish_reason,
+                "usage": merged_usage,
+                "provider_outcome": "oversized_output",
             }
 
         return {
@@ -275,6 +425,11 @@ class InvestigationWorkflow:
             "raw_output": raw,
             "failure_reason": None,
             "error_detail": None,
+            "provider_name": provider_name,
+            "model_version": model_ver,
+            "finish_reason": finish_reason,
+            "usage": merged_usage,
+            "provider_outcome": "ok",
         }
 
     async def _node_validate_proposal(self, state: InvestigationState) -> dict[str, Any]:
@@ -310,6 +465,7 @@ class InvestigationWorkflow:
             "failure_reason": None,
             "error_detail": None,
             "validation_feedback": None,
+            "validation_outcome": "valid",
             "uncertainty_notes": list(proposal.uncertainty_notes),
         }
 
@@ -322,18 +478,26 @@ class InvestigationWorkflow:
         safe_detail = _truncate_utf8(detail, self._limits.max_feedback_bytes)
         retries = state.get("validation_retries", 0)
         attempts = state.get("model_attempts", 0)
+        tracker = _active_tracker.get()
         if retries < self._limits.max_validation_retries and attempts < self._limits.max_model_attempts:
+            if tracker is not None:
+                tracker.validation_retries = retries + 1
+                tracker.validation_outcome = reason
             return {
                 "validation_retries": retries + 1,
                 "validation_feedback": safe_detail,
                 "failure_reason": reason,
                 "error_detail": safe_detail,
+                "validation_outcome": reason,
                 "proposal": None,
             }
+        if tracker is not None:
+            tracker.validation_outcome = reason
         return {
             "validation_feedback": safe_detail,
             "failure_reason": reason,
             "error_detail": safe_detail,
+            "validation_outcome": reason,
             "proposal": None,
         }
 
@@ -370,6 +534,9 @@ class InvestigationWorkflow:
         return "fail"
 
     async def run(self, incident_id: str, opening_event_id: str) -> InvestigationResult:
+        started = time.monotonic()
+        tracker = _RunTracker()
+        token = _active_tracker.set(tracker)
         initial: InvestigationState = {
             "incident_id": incident_id,
             "opening_event_id": opening_event_id,
@@ -377,7 +544,40 @@ class InvestigationWorkflow:
             "model_attempts": 0,
             "validation_retries": 0,
             "uncertainty_notes": [],
+            "provider_outcome": "not_run",
+            "validation_outcome": "not_run",
         }
+
+        def _duration_ms() -> float:
+            return round((time.monotonic() - started) * 1000.0, 3)
+
+        def _interrupted_result(reason: FailureReason, detail: str, outcome: str) -> InvestigationResult:
+            return InvestigationResult(
+                incident_id=incident_id,
+                opening_event_id=opening_event_id,
+                status="failed",
+                failure_reason=reason,
+                error_detail=detail,
+                attempts=InvestigationAttempts(
+                    evidence_fetches=tracker.evidence_fetches,
+                    model_attempts=tracker.model_requests_initiated,
+                    validation_retries=tracker.validation_retries,
+                    model_requests_initiated=tracker.model_requests_initiated,
+                    model_responses_completed=tracker.model_responses_completed,
+                ),
+                uncertainty_notes=[],
+                telemetry=InvestigationTelemetry(
+                    prompt_version=PROMPT_VERSION,
+                    provider_name=tracker.provider_name,
+                    configured_model=self._configured_model_name(),
+                    model_version=tracker.model_version,
+                    finish_reason=tracker.finish_reason,
+                    duration_ms=_duration_ms(),
+                    provider_outcome=outcome,
+                    validation_outcome=tracker.validation_outcome,
+                    usage=_usage_to_model(tracker.usage),
+                ),
+            )
 
         try:
             final_state: InvestigationState = await asyncio.wait_for(
@@ -385,50 +585,49 @@ class InvestigationWorkflow:
                 timeout=self._limits.overall_timeout_seconds,
             )
         except TimeoutError:
-            return InvestigationResult(
-                incident_id=incident_id,
-                opening_event_id=opening_event_id,
-                status="failed",
-                failure_reason="timeout",
-                error_detail=f"investigation exceeded overall deadline ({self._limits.overall_timeout_seconds}s)",
-                attempts=InvestigationAttempts(evidence_fetches=0, model_attempts=0, validation_retries=0),
-                uncertainty_notes=[],
+            return _interrupted_result(
+                "timeout",
+                f"investigation exceeded overall deadline ({self._limits.overall_timeout_seconds}s)",
+                "timeout",
             )
         except asyncio.CancelledError:
-            return InvestigationResult(
-                incident_id=incident_id,
-                opening_event_id=opening_event_id,
-                status="failed",
-                failure_reason="canceled",
-                error_detail="investigation canceled by caller",
-                attempts=InvestigationAttempts(evidence_fetches=0, model_attempts=0, validation_retries=0),
-                uncertainty_notes=[],
-            )
+            return _interrupted_result("canceled", "investigation canceled by caller", "canceled")
         except GraphRecursionError:
-            return InvestigationResult(
-                incident_id=incident_id,
-                opening_event_id=opening_event_id,
-                status="failed",
-                failure_reason="budget_exhausted",
-                error_detail=f"langgraph recursion limit ({self._limits.recursion_limit}) exceeded",
-                attempts=InvestigationAttempts(evidence_fetches=0, model_attempts=0, validation_retries=0),
-                uncertainty_notes=[],
+            return _interrupted_result(
+                "budget_exhausted",
+                f"langgraph recursion limit ({self._limits.recursion_limit}) exceeded",
+                "budget_exhausted",
             )
+        finally:
+            _active_tracker.reset(token)
 
         ctx = final_state.get("context")
         attempts = InvestigationAttempts(
             evidence_fetches=final_state.get("evidence_fetches", 0),
             model_attempts=final_state.get("model_attempts", 0),
             validation_retries=final_state.get("validation_retries", 0),
+            model_requests_initiated=tracker.model_requests_initiated,
+            model_responses_completed=tracker.model_responses_completed,
         )
         status = final_state.get("status", "failed")
+        telemetry = InvestigationTelemetry(
+            prompt_version=PROMPT_VERSION,
+            provider_name=final_state.get("provider_name"),
+            configured_model=self._configured_model_name(),
+            model_version=final_state.get("model_version"),
+            finish_reason=final_state.get("finish_reason"),
+            duration_ms=_duration_ms(),
+            provider_outcome=final_state.get("provider_outcome", "not_run"),
+            validation_outcome=final_state.get("validation_outcome", "not_run"),
+            usage=_usage_to_model(final_state.get("usage")),
+        )
         return InvestigationResult(
             incident_id=incident_id,
             opening_event_id=opening_event_id,
             status=status,
-            failure_reason=None
-            if status == "completed"
-            else (final_state.get("failure_reason") or "validation_failed"),
+            failure_reason=(
+                None if status == "completed" else (final_state.get("failure_reason") or "validation_failed")
+            ),
             error_detail=None if status == "completed" else final_state.get("error_detail"),
             snapshot_id=ctx.context.snapshot_id if ctx is not None else None,
             evidence_content_digest=ctx.evidence_content_digest if ctx is not None else None,
@@ -437,4 +636,5 @@ class InvestigationWorkflow:
             attempts=attempts,
             proposal=final_state.get("proposal") if status == "completed" else None,
             uncertainty_notes=list(final_state.get("uncertainty_notes", [])),
+            telemetry=telemetry,
         )

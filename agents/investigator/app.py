@@ -23,6 +23,7 @@ from investigator.evidence_client import (
     EvidenceUnavailableError,
     EvidenceValidationError,
 )
+from investigator.gemini_provider import GeminiConfig, GeminiProvider
 from investigator.graph import GraphLimits, InvestigationWorkflow
 from investigator.models import (
     InvestigationExecutionRequest,
@@ -43,6 +44,20 @@ def create_app(
     logger = logging.getLogger("chaospilot.investigator")
 
     owns_client = evidence_client is None
+    owns_provider = False
+    active_provider: ModelProvider | None = model_provider
+    if active_provider is None and cfg.gemini_enabled:
+        active_provider = GeminiProvider(
+            GeminiConfig(
+                api_key=cfg.gemini_api_key,
+                model=cfg.gemini_model,
+                base_url=cfg.gemini_base_url,
+                request_timeout_seconds=cfg.gemini_timeout_seconds,
+                max_output_tokens=cfg.gemini_max_output_tokens,
+            )
+        )
+        owns_provider = True
+
     limits = (
         graph_limits
         if graph_limits is not None
@@ -55,14 +70,17 @@ def create_app(
             app.state.evidence_client = EvidenceClient(cfg)
         else:
             app.state.evidence_client = evidence_client
+        app.state.model_provider = active_provider
         app.state.workflow = InvestigationWorkflow(
             app.state.evidence_client,
-            model_provider,
+            active_provider,
             limits=limits,
         )
         try:
             yield
         finally:
+            if owns_provider and isinstance(active_provider, GeminiProvider):
+                await active_provider.aclose()
             if owns_client:
                 await app.state.evidence_client.aclose()
 
@@ -72,7 +90,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = cfg
-    app.state.model_provider = model_provider
+    app.state.model_provider = active_provider
 
     @app.api_route("/healthz", methods=["GET", "HEAD"])
     async def healthz() -> JSONResponse:

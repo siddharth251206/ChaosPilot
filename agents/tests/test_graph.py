@@ -142,6 +142,8 @@ async def test_graph_retry_once_then_succeed_with_feedback() -> None:
     assert res.status == "completed"
     assert res.attempts.model_attempts == 2
     assert res.attempts.validation_retries == 1
+    assert res.attempts.model_requests_initiated == 2
+    assert res.attempts.model_responses_completed == 2
     assert len(provider.requests) == 2
 
 
@@ -165,6 +167,8 @@ async def test_graph_repeated_invalid_hits_retry_limit_and_fails_safely() -> Non
     assert res.proposal is None
     assert res.attempts.model_attempts == 2
     assert res.attempts.validation_retries == 1
+    assert res.attempts.model_requests_initiated == 2
+    assert res.attempts.model_responses_completed == 2
 
 
 async def test_graph_wrong_snapshot_and_malformed_json() -> None:
@@ -244,6 +248,9 @@ async def test_graph_provider_error_timeout_oversized_and_recursion_budget() -> 
             client, ScriptedProvider(lambda r: ProviderError("upstream down"))
         ).run(EXP013_RAW["incident_id"], EXP013_RAW["opening_event_id"])
         assert res_err.status == "failed" and res_err.failure_reason == "provider_error"
+        assert res_err.attempts.evidence_fetches == 1
+        assert res_err.attempts.model_requests_initiated == 1
+        assert res_err.attempts.model_responses_completed == 0
 
         # Provider timeout.
         res_to = await InvestigationWorkflow(
@@ -260,6 +267,10 @@ async def test_graph_provider_error_timeout_oversized_and_recursion_budget() -> 
             client, ScriptedProvider(slow), limits=GraphLimits(overall_timeout_seconds=0.05)
         ).run(EXP013_RAW["incident_id"], EXP013_RAW["opening_event_id"])
         assert res_dead.status == "failed" and res_dead.failure_reason == "timeout"
+        assert res_dead.attempts.evidence_fetches == 1
+        assert res_dead.attempts.model_attempts == 1
+        assert res_dead.attempts.model_requests_initiated == 1
+        assert res_dead.attempts.model_responses_completed == 0
 
         # Oversized model output.
         res_big = await InvestigationWorkflow(
@@ -276,6 +287,7 @@ async def test_graph_provider_error_timeout_oversized_and_recursion_budget() -> 
             limits=GraphLimits(recursion_limit=2),
         ).run(EXP013_RAW["incident_id"], EXP013_RAW["opening_event_id"])
         assert res_rec.status == "failed" and res_rec.failure_reason == "budget_exhausted"
+        assert res_rec.attempts.evidence_fetches == 1
 
         # External task cancellation.
         async def block(r: ModelRequest) -> str:
@@ -291,6 +303,10 @@ async def test_graph_provider_error_timeout_oversized_and_recursion_budget() -> 
         task.cancel()
         res_cancel = await task
         assert res_cancel.status == "failed" and res_cancel.failure_reason == "canceled"
+        assert res_cancel.attempts.evidence_fetches == 1
+        assert res_cancel.attempts.model_attempts == 1
+        assert res_cancel.attempts.model_requests_initiated == 1
+        assert res_cancel.attempts.model_responses_completed == 0
     finally:
         await client.aclose()
 

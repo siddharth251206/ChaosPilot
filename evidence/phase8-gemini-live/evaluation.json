@@ -1,0 +1,62 @@
+{
+  "evidence_id": "EV-034",
+  "date_utc": "2026-12-21",
+  "model": "gemini-3.5-flash-lite",
+  "prompt_version": "rca-v1.0",
+  "sample_size": 2,
+  "completed_and_validated": 2,
+  "schema_and_citation_check": "PASS (2/2)",
+  "credential_scan": "CLEAN",
+  "experiments": {
+    "experiment_013": {
+      "http_status": 200,
+      "status": "completed",
+      "snapshot_id": "evid-2be946f475d5e3294d825c7da63b334417004dc83b2417c09fd9b0a9b5bbfd35",
+      "evidence_content_digest": "sha256:42446f7a0dbcf40a70256787ebd39b88204517d29f1042b751f132c110e6840c",
+      "duration_ms": 6833.233,
+      "prompt_tokens": 25658,
+      "output_tokens": 1217,
+      "total_tokens": 26875,
+      "evidence_fetches": 1,
+      "model_attempts": 1,
+      "validation_retries": 0,
+      "citations_count": 3,
+      "affected_component": "order-service->payment-service",
+      "recommended_action": "investigate_dependency->payment-service",
+      "confidence_score_uncalibrated": 0.85,
+      "semantic_assessment": "accurate_dependency_timeout_localization_without_overclaiming_proxy_fault"
+    },
+    "experiment_014": {
+      "http_status": 200,
+      "status": "completed",
+      "snapshot_id": "evid-e74dc4bf0eff33d314c484f35f72c26d9a61d671dde5b9a5b2a7f4a7df361257",
+      "evidence_content_digest": "sha256:3e46014033b216c559ffba576aede0a9edeae417e0e891db7f2ff309f72ad808",
+      "duration_ms": 4338.18,
+      "prompt_tokens": 22644,
+      "output_tokens": 1242,
+      "total_tokens": 23886,
+      "evidence_fetches": 1,
+      "model_attempts": 1,
+      "validation_retries": 0,
+      "citations_count": 3,
+      "affected_component": "order-service",
+      "dependency_path": ["order-service", "payment-service"],
+      "recommended_action": "investigate_dependency->payment-service",
+      "confidence_score_uncalibrated": 0.85,
+      "semantic_assessment": "accurate_latency_call_path_isolation_minor_affected_component_nuance"
+    }
+  },
+  "derived_combined": {
+    "mean_duration_ms": 5585.7065,
+    "total_input_tokens": 48302,
+    "mean_input_tokens": 24151.0,
+    "total_output_tokens": 2459,
+    "total_tokens": 50761
+  },
+  "non_claims": [
+    "Does not claim 100% RCA accuracy (n=2).",
+    "Does not claim calibrated confidence.",
+    "Does not claim statistically established MTTI.",
+    "Does not claim measured monetary cost."
+  ]
+}

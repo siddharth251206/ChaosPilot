@@ -1,0 +1,92 @@
+{
+    "schema_version": "1.0",
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "opening_event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+    "status": "completed",
+    "snapshot_id": "evid-2be946f475d5e3294d825c7da63b334417004dc83b2417c09fd9b0a9b5bbfd35",
+    "evidence_content_digest": "sha256:42446f7a0dbcf40a70256787ebd39b88204517d29f1042b751f132c110e6840c",
+    "coverage_status": "complete",
+    "data_sufficiency": "sufficient",
+    "attempts": {
+        "evidence_fetches": 1,
+        "model_attempts": 1,
+        "validation_retries": 0
+    },
+    "proposal": {
+        "schema_version": "1.0",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "opening_event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+        "snapshot_id": "evid-2be946f475d5e3294d825c7da63b334417004dc83b2417c09fd9b0a9b5bbfd35",
+        "evidence_content_digest": "sha256:42446f7a0dbcf40a70256787ebd39b88204517d29f1042b751f132c110e6840c",
+        "assessment_status": "supported_hypothesis",
+        "root_cause_summary": "Order-service is experiencing increased latency and HTTP 5xx errors due to downstream timeout issues when communicating with payment-service via create_payment.",
+        "affected_component": "order-service->payment-service",
+        "dependency_path": [
+            "order-service",
+            "payment-service"
+        ],
+        "confidence": {
+            "score": 0.85,
+            "is_calibrated_probability": false,
+            "rationale": "High correlation between dependency timeout rates, rising dependency p95 latency, and order-service HTTP error ratio/latency increase."
+        },
+        "evidence_citations": [
+            {
+                "citation_id": "cit-aebdcba6a354c358ba69468858c4cd4c5d0404d2f08386f13c8cedd2f9cac68a",
+                "query_id": "dependency_p95_latency",
+                "observation_summary": "Dependency p95 latency for order-service calling payment-service increased up to 2.0803846153846153 seconds.",
+                "referenced_status": "valid",
+                "referenced_value": 2.0803846153846153,
+                "referenced_timestamp": "2026-12-20T19:12:28.365999937Z"
+            },
+            {
+                "citation_id": "cit-78bbbdfa21bb9f2eb3fd338e4e531bd40212209293b3cad6b5706af45cbd72d4",
+                "query_id": "error_ratio_5xx",
+                "observation_summary": "order-service HTTP 5xx error ratio reached 0.2549019607843137 ratio_0_1.",
+                "referenced_status": "valid",
+                "referenced_value": 0.2549019607843137,
+                "referenced_timestamp": "2026-12-20T19:12:28.365999937Z"
+            },
+            {
+                "citation_id": "cit-51b9ef633139d09094f64038281ea9c4eb753e6ea7bbd062274d21321dd95daf",
+                "query_id": "dependency_outcome_rates",
+                "observation_summary": "payment-service timeout outcome rate on order-service increased to 0.2370100273473109 ops_per_second.",
+                "referenced_status": "valid",
+                "referenced_value": 0.2370100273473109,
+                "referenced_timestamp": "2026-12-20T19:12:28.365999937Z"
+            }
+        ],
+        "alternative_hypotheses": [
+            {
+                "summary": "Internal resource exhaustion within order-service independent of downstream services.",
+                "why_not_primary": "Simultaneous rise in dependency timeout rates and dependency p95 latency matching order-service error timing points directly to the payment-service dependency."
+            }
+        ],
+        "uncertainty_notes": [
+            "Workload logs were deferred, preventing direct inspection of internal stack traces."
+        ],
+        "recommended_action": {
+            "action_type": "investigate_dependency",
+            "target_component": "payment-service",
+            "rationale": "Investigate payment-service health and performance bottlenecks causing timeouts on create_payment operations."
+        }
+    },
+    "uncertainty_notes": [
+        "Workload logs were deferred, preventing direct inspection of internal stack traces."
+    ],
+    "telemetry": {
+        "prompt_version": "rca-v1.0",
+        "provider_name": "gemini",
+        "configured_model": "gemini-3.5-flash-lite",
+        "model_version": "gemini-3.5-flash-lite",
+        "finish_reason": "STOP",
+        "duration_ms": 6833.233,
+        "provider_outcome": "ok",
+        "validation_outcome": "valid",
+        "usage": {
+            "prompt_tokens": 25658,
+            "output_tokens": 1217,
+            "total_tokens": 26875
+        }
+    }
+}

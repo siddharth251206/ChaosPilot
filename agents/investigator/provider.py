@@ -1,7 +1,7 @@
 """Narrow asynchronous model-provider boundary for ChaosPilot investigations.
 
-No external LLM API calls live here (deferred to Phase 8.4). Deterministic tests
-inject scripted fake implementations conforming to ModelProvider.
+Deterministic tests inject scripted fake implementations conforming to ModelProvider.
+Real provider adapters (e.g. GeminiProvider) live in separate modules.
 """
 
 from __future__ import annotations
@@ -16,6 +16,36 @@ class ProviderError(Exception):
 
 class ProviderTimeoutError(ProviderError):
     """Raised by a ModelProvider when a model call times out."""
+
+
+class ProviderRefusalError(ProviderError):
+    """Raised by a ModelProvider when safety/policy blocks or refuses generation."""
+
+
+class ProviderTruncatedError(ProviderError):
+    """Raised by a ModelProvider when output is truncated (e.g. MAX_TOKENS)."""
+
+
+@dataclass(frozen=True)
+class UsageReport:
+    """Provider-reported token usage counts (None when omitted; never fabricated)."""
+
+    prompt_tokens: int | None = None
+    output_tokens: int | None = None
+    thought_tokens: int | None = None
+    cached_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class ProviderResponse:
+    """Structured return value carrying raw model text plus optional provider metadata."""
+
+    raw_text: str
+    provider_name: str = "unknown"
+    model_version: str | None = None
+    finish_reason: str | None = None
+    usage: UsageReport | None = None
 
 
 @dataclass(frozen=True)
@@ -36,6 +66,6 @@ class ModelRequest:
 class ModelProvider(Protocol):
     """Async interface for structured RCA generation from prepared evidence context."""
 
-    async def generate_rca(self, request: ModelRequest) -> str:
-        """Return a raw JSON string matching contracts/rca-proposal.v1.schema.json."""
+    async def generate_rca(self, request: ModelRequest) -> str | ProviderResponse:
+        """Return a raw JSON string or ProviderResponse matching contracts/rca-proposal.v1.schema.json."""
         ...

@@ -592,3 +592,24 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Adding `langgraph` brings transitive dependencies (`langchain-core`, `langsmith`, etc.) inside `agents/.venv`; pinned `langgraph==1.3.5` keeps installs reproducible.
   * No checkpoint persistence or streaming events yet (single bounded in-memory invocation per request).
 * **Revisit Trigger:** Phase 8.4 when integrating a real LLM provider implementation and running offline replay evaluations across recorded Experiment 010–014 fixtures.
+
+---
+
+## ADR-029: Gemini REST Adapter, Grounded Prompting, and Token/Refusal Controls
+
+* **Status:** Accepted
+* **Date:** 2026-12-21
+* **Context:** Phase 8.3 (`1dbcd97`, `EV-032`) verified the bounded LangGraph workflow (`langgraph==1.3.5`) with scripted providers. Phase 8.4 implements a real Google Gemini adapter behind `ModelProvider` **without** executing live LLM calls during development or incurring API charges.
+* **Decision:**
+  * **Official REST endpoint over `httpx` (no extra SDK dependency):** Call `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` using the already-pinned `httpx==0.29.0` and the `x-goog-api-key` HTTP header (never `?key=` in URLs). This guarantees **zero hidden SDK retries**, zero extra transitive dependencies, strict streaming byte caps (`256 KiB`), and `asyncio.wait_for` timeout/cancellation control (even on hung async handlers).
+  * **Explicit opt-in & no silent fallback:** `CHAOSPILOT_GEMINI_ENABLED=false` default. When `true`, both `CHAOSPILOT_GEMINI_API_KEY` (untracked env only) and `CHAOSPILOT_GEMINI_MODEL` (strictly regex-validated) are mandatory — no hardcoded keys, no assumed model default, and no automatic fallback to a more expensive model. Zero network calls happen on module import or when disabled (`POST /api/v1/investigations` returns explicit `503 investigator_not_configured`).
+  * **Versioned grounded prompt (`prompts.py`, `PROMPT_VERSION = "rca-v1.0"`):** Explicitly instructs the model to reason solely from supplied evidence, separate observations from hypotheses, cite exact IDs/values/timestamps, provide alternative hypotheses, flag uncertainty, treat `UntrustedText` fields strictly as data (delimited inside `<<<BEGIN_UNTRUSTED_OPERATIONAL_EVIDENCE_JSON>>>` markers), keep `is_calibrated_probability: false`, and emit only closed action enums.
+  * **Provider-compatible schema subset + full local validation:** Send `responseMimeType: "application/json"` with `GEMINI_RCA_RESPONSE_SCHEMA` (omitting `$schema`, `$id`, `allOf`/`if`/`then` conditional keywords for decoder compatibility), then run **100% full local validation** (`contracts/rca-proposal.v1.schema.json` Draft 2020-12 + Pydantic v2 + `validator.py`).
+  * **Explicit refusal, truncation & usage handling:** Map `promptFeedback.blockReason` and safety/policy `finishReason` values (`SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `IMAGE_SAFETY`) to `provider_refusal`; `MAX_TOKENS` to `output_truncated`; empty responses to `provider_error`. Capture provider-reported `usageMetadata` (`promptTokenCount`, `candidatesTokenCount`, `thoughtsTokenCount`, `cachedContentTokenCount`, `totalTokenCount`) and measured monotonic `duration_ms` in `InvestigationResult.telemetry` — leaving absent counts `None` (never fabricating token counts or cost estimates). Never log API keys, auth headers, or raw provider error bodies.
+* **Alternatives Considered:**
+  * *Adding `google-genai` SDK:* Adds extra transitive dependencies and risks opaque internal retry policies fighting our strict 2-attempt budget and `30s` deadline.
+  * *Passing `?key=` query parameter:* Risks leaking credentials into HTTP access logs and exception URLs.
+* **Trade-offs & Consequences:**
+  * Directly tracking REST contract fields requires explicit parsing of `candidates`/`finishReason`/`usageMetadata`, which is concise (~220 lines) and fully tested with `httpx.MockTransport`.
+  * **Live verification recorded (`EV-034`, [evidence/phase8-gemini-live/](evidence/phase8-gemini-live/README.md)):** Two manual live runs with `gemini-3.5-flash-lite` completed in `1` attempt / `0` retries / `3` exact citations each (`Exp 013`: `6833.233 ms`, `25658` in / `1217` out; `Exp 014`: `4338.180 ms`, `22644` in / `1242` out). Added async-safe per-run `_RunTracker` fixing zeroed attempt counters on interrupted executions (`model_requests_initiated` vs `model_responses_completed`). Sample size `n=2` does not establish statistical accuracy, calibrated confidence, `MTTI`, or monetary cost.
+* **Revisit Trigger:** After manual live runs on Experiments 013 & 014 evaluate real Gemini output quality, token usage, latency, and `responseJsonSchema` compatibility across chosen model versions.

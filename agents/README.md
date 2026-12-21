@@ -15,7 +15,9 @@ Phase 8.3 delivers a bounded LangGraph (`langgraph==1.3.5`) investigation workfl
 | `investigator/validator.py` | Deterministic `validate_rca_proposal()` checking Draft 2020-12 schema, exact incident/episode/snapshot/digest match, citation existence/status/value consistency, closed safe action enum, and unsafe text patterns. **Limitation:** structural citation validity does not prove semantic root-cause correctness. |
 | `investigator/provider.py` | Narrow async `ModelProvider` Protocol and bounded `ModelRequest` (zero real LLM calls; tests inject scripted doubles). |
 | `investigator/graph.py` | Compiled `langgraph.graph.StateGraph` (`fetch_evidence → prepare_context → assess_evidence → generate_proposal → validate_proposal → done/retry/finalize_failure`) enforcing `max_evidence_fetches=1`, `max_model_attempts=2`, `max_validation_retries=1`, `overall_timeout_seconds=30.0`, `recursion_limit=12`, and byte caps. |
-| `investigator/app.py` | Minimal FastAPI app exposing `GET`/`HEAD /healthz`, `GET`/`HEAD /readyz`, `POST /api/v1/investigations/prepare`, and `POST /api/v1/investigations` (`503 investigator_not_configured` if no provider). |
+| `investigator/prompts.py` | Versioned grounded RCA prompt template (`rca-v1.0`), untrusted-data framing delimiters, and explicit Gemini-compatible `responseJsonSchema` subset. |
+| `investigator/gemini_provider.py` | Opt-in Google Gemini `generateContent` REST adapter over `httpx` (`x-goog-api-key` header, zero hidden retries, explicit refusal/truncation/timeout/usage parsing). |
+| `investigator/app.py` | Minimal FastAPI app exposing `GET`/`HEAD /healthz`, `GET`/`HEAD /readyz`, `POST /api/v1/investigations/prepare`, and `POST /api/v1/investigations` (`503 investigator_not_configured` if disabled/unconfigured). |
 
 ## Pinned Dependencies (`agents/.venv`, untracked)
 
@@ -45,6 +47,31 @@ curl -sS -X POST http://127.0.0.1:8090/api/v1/investigations/prepare \
   -H 'Content-Type: application/json' \
   -d '{"schema_version":"1.0","incident_id":"inc-ceecf6d702b7435874fe2769cdadbaa2","opening_event_id":"anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6"}'
 ```
+
+## Optional Manual Live Gemini Verification (Developer-Run Only)
+
+No model identifier or API key is assumed or hardcoded. Supply your own untracked environment variables (`CHAOSPILOT_GEMINI_API_KEY`, `CHAOSPILOT_GEMINI_MODEL`):
+
+```bash
+cd agents
+CHAOSPILOT_GO_API_BASE_URL=http://127.0.0.1:8080 \
+CHAOSPILOT_GEMINI_ENABLED=true \
+CHAOSPILOT_GEMINI_MODEL="<your-supported-gemini-model-id>" \
+CHAOSPILOT_GEMINI_API_KEY="<your-api-key>" \
+  .venv/bin/uvicorn investigator.app:create_app --factory --host 127.0.0.1 --port 8090
+
+# Experiment 013 (timeout episode):
+curl -sS -X POST http://127.0.0.1:8090/api/v1/investigations \
+  -H 'Content-Type: application/json' \
+  -d '{"schema_version":"1.0","incident_id":"inc-ceecf6d702b7435874fe2769cdadbaa2","opening_event_id":"anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6"}' | python3 -m json.tool > /tmp/chaospilot-rca-exp013.json
+
+# Experiment 014 (latency-only episode):
+curl -sS -X POST http://127.0.0.1:8090/api/v1/investigations \
+  -H 'Content-Type: application/json' \
+  -d '{"schema_version":"1.0","incident_id":"inc-ceecf6d702b7435874fe2769cdadbaa2","opening_event_id":"anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83"}' | python3 -m json.tool > /tmp/chaospilot-rca-exp014.json
+```
+
+*(Optional env vars: `CHAOSPILOT_GEMINI_MAX_OUTPUT_TOKENS=2048`, `CHAOSPILOT_GEMINI_TIMEOUT_S=15.0`, `CHAOSPILOT_GEMINI_BASE_URL=https://generativelanguage.googleapis.com`.)*
 
 ## Known Limitations
 
