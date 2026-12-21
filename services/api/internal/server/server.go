@@ -24,24 +24,26 @@ const (
 
 // Options configures a ChaosPilot API Server instance.
 type Options struct {
-	ListenAddr      string
-	ServiceName     string
-	Version         string
-	ShutdownTimeout time.Duration
-	Logger          *slog.Logger
-	IncidentReader  IncidentReader
+	ListenAddr       string
+	ServiceName      string
+	Version          string
+	ShutdownTimeout  time.Duration
+	Logger           *slog.Logger
+	IncidentReader   IncidentReader
+	EvidenceProvider EvidenceProvider
 }
 
 // Server wraps the HTTP server, routing, middleware, and readiness lifecycle.
 type Server struct {
-	serviceName     string
-	version         string
-	logger          *slog.Logger
-	shutdownTimeout time.Duration
-	incidentReader  IncidentReader
-	ready           atomic.Bool
-	handler         http.Handler
-	httpServer      *http.Server
+	serviceName      string
+	version          string
+	logger           *slog.Logger
+	shutdownTimeout  time.Duration
+	incidentReader   IncidentReader
+	evidenceProvider EvidenceProvider
+	ready            atomic.Bool
+	handler          http.Handler
+	httpServer       *http.Server
 }
 
 // New constructs a configured Server ready to accept HTTP requests.
@@ -68,11 +70,12 @@ func New(opts Options) (*Server, error) {
 	}
 
 	s := &Server{
-		serviceName:     serviceName,
-		version:         version,
-		logger:          opts.Logger,
-		shutdownTimeout: shutdownTimeout,
-		incidentReader:  opts.IncidentReader,
+		serviceName:      serviceName,
+		version:          version,
+		logger:           opts.Logger,
+		shutdownTimeout:  shutdownTimeout,
+		incidentReader:   opts.IncidentReader,
+		evidenceProvider: opts.EvidenceProvider,
 	}
 
 	mux := http.NewServeMux()
@@ -82,6 +85,7 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/api/v1/incidents/{incident_id}", s.allowGETOrHEAD(s.handleGetIncident))
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/anomalies", s.allowGETOrHEAD(s.handleListIncidentAnomalies))
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/events", s.allowGETOrHEAD(s.handleListIncidentEvents))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/evidence", s.allowGETOrHEAD(s.handleGetIncidentEvidence))
 	mux.HandleFunc("/{$}", s.allowGETOrHEAD(s.handleInfo))
 	mux.HandleFunc("/", s.handleNotFound)
 

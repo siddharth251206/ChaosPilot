@@ -21,7 +21,12 @@ const (
 	DefaultTimeout = 3 * time.Second
 	// MaxResponseBodyBytes bounds how many bytes the client reads from a Prometheus HTTP response.
 	MaxResponseBodyBytes = 1 << 20 // 1 MiB
-	queryPath            = "/api/v1/query"
+	// DefaultMaxMatrixSeries caps how many series a single range query may return.
+	DefaultMaxMatrixSeries = 64
+	// DefaultMaxSamplesPerSeries caps how many timestamped samples each range series may contain.
+	DefaultMaxSamplesPerSeries = 256
+	queryPath                  = "/api/v1/query"
+	queryRangePath             = "/api/v1/query_range"
 )
 
 var (
@@ -57,6 +62,20 @@ func (s Sample) IsFinite() bool {
 type QueryResult struct {
 	ResultType string
 	Samples    []Sample
+	Warnings   []string
+	Infos      []string
+}
+
+// MatrixSeries holds one labeled time series returned by a Prometheus range query.
+type MatrixSeries struct {
+	Labels  map[string]string
+	Samples []Sample
+}
+
+// RangeResult holds the validated result of a Prometheus matrix range query.
+type RangeResult struct {
+	ResultType string
+	Series     []MatrixSeries
 	Warnings   []string
 	Infos      []string
 }
@@ -175,6 +194,193 @@ func (c *Client) Query(ctx context.Context, promQL string, evalTime time.Time) (
 	}
 
 	return parseResponse(rawBody)
+}
+
+// QueryRange executes a bounded, read-only range query against GET /api/v1/query_range.
+// Returns ErrInvalidResponse if the server returns more than DefaultMaxMatrixSeries series
+// or more than DefaultMaxSamplesPerSeries samples in any single series.
+func (c *Client) QueryRange(ctx context.Context, promQL string, start, end time.Time, step time.Duration) (RangeResult, error) {
+	if c == nil || c.httpClient == nil {
+		return RangeResult{}, fmt.Errorf("prometheus client is not initialized")
+	}
+	if ctx == nil {
+		return RangeResult{}, fmt.Errorf("query context must not be nil")
+	}
+	expr := strings.TrimSpace(promQL)
+	if expr == "" {
+		return RangeResult{}, fmt.Errorf("promql expression must not be empty")
+	}
+	if start.IsZero() || end.IsZero() {
+		return RangeResult{}, fmt.Errorf("range start and end timestamps must not be zero")
+	}
+	startUTC := start.UTC()
+	endUTC := end.UTC()
+	if endUTC.Before(startUTC) {
+		return RangeResult{}, fmt.Errorf("range end (%s) must not precede start (%s)", endUTC.Format(time.RFC3339Nano), startUTC.Format(time.RFC3339Nano))
+	}
+	if step <= 0 {
+		return RangeResult{}, fmt.Errorf("range step must be positive, got %s", step)
+	}
+	if err := ctx.Err(); err != nil {
+		return RangeResult{}, classifyContextErr(err)
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	endpoint, err := c.buildQueryRangeURL(expr, startUTC, endUTC, step)
+	if err != nil {
+		return RangeResult{}, fmt.Errorf("build prometheus query_range url: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return RangeResult{}, fmt.Errorf("%w: build request: %v", ErrTransport, err)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return RangeResult{}, classifyTransportErr(ctx, callCtx, err)
+	}
+	defer resp.Body.Close()
+
+	rawBody, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBodyBytes+1))
+	if err != nil {
+		return RangeResult{}, classifyTransportErr(ctx, callCtx, err)
+	}
+	if len(rawBody) > MaxResponseBodyBytes {
+		return RangeResult{}, fmt.Errorf("%w: response body exceeded %d bytes", ErrInvalidResponse, MaxResponseBodyBytes)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return RangeResult{}, formatHTTPError(resp.StatusCode, rawBody)
+	}
+
+	return parseRangeResponse(rawBody, DefaultMaxMatrixSeries, DefaultMaxSamplesPerSeries)
+}
+
+func (c *Client) buildQueryRangeURL(expr string, start, end time.Time, step time.Duration) (string, error) {
+	u, err := url.Parse(c.baseURL + queryRangePath)
+	if err != nil {
+		return "", err
+	}
+	q := u.Query()
+	q.Set("query", expr)
+	// Truncate to millisecond precision to match Prometheus's JSON timestamp formatting,
+	// preventing sub-millisecond upward rounding from exceeding the caller's cutoff.
+	q.Set("start", strconv.FormatFloat(float64(start.Truncate(time.Millisecond).UnixNano())/1e9, 'f', -1, 64))
+	q.Set("end", strconv.FormatFloat(float64(end.Truncate(time.Millisecond).UnixNano())/1e9, 'f', -1, 64))
+	q.Set("step", strconv.FormatFloat(step.Seconds(), 'f', -1, 64))
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+type apiRangeEnvelope struct {
+	Status    string        `json:"status"`
+	Data      *apiRangeData `json:"data"`
+	ErrorType string        `json:"errorType"`
+	Error     string        `json:"error"`
+	Warnings  []string      `json:"warnings"`
+	Infos     []string      `json:"infos"`
+}
+
+type apiRangeData struct {
+	ResultType string            `json:"resultType"`
+	Result     []rawMatrixSeries `json:"result"`
+}
+
+type rawMatrixSeries struct {
+	Metric map[string]string   `json:"metric"`
+	Values [][]json.RawMessage `json:"values"`
+}
+
+func parseRangeResponse(raw []byte, maxSeries, maxSamples int) (RangeResult, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var env apiRangeEnvelope
+	if err := dec.Decode(&env); err != nil {
+		return RangeResult{}, fmt.Errorf("%w: decode json: %v", ErrInvalidResponse, err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return RangeResult{}, fmt.Errorf("%w: unexpected trailing data after json response", ErrInvalidResponse)
+	}
+
+	switch env.Status {
+	case "error":
+		errType := strings.TrimSpace(env.ErrorType)
+		errMsg := strings.TrimSpace(env.Error)
+		if errType == "" && errMsg == "" {
+			return RangeResult{}, fmt.Errorf("%w: unspecified error", ErrAPIError)
+		}
+		return RangeResult{}, fmt.Errorf("%w: %s: %s", ErrAPIError, errType, errMsg)
+	case "success":
+	default:
+		return RangeResult{}, fmt.Errorf("%w: unexpected api status %q", ErrInvalidResponse, env.Status)
+	}
+
+	if env.Data == nil {
+		return RangeResult{}, fmt.Errorf("%w: missing data field", ErrInvalidResponse)
+	}
+	if env.Data.ResultType != "matrix" {
+		return RangeResult{}, fmt.Errorf("%w: unsupported resultType %q (only \"matrix\" is supported)", ErrInvalidResponse, env.Data.ResultType)
+	}
+	if env.Data.Result == nil {
+		return RangeResult{}, fmt.Errorf("%w: missing result array", ErrInvalidResponse)
+	}
+	if len(env.Data.Result) > maxSeries {
+		return RangeResult{}, fmt.Errorf("%w: matrix returned %d series, exceeds cap %d", ErrInvalidResponse, len(env.Data.Result), maxSeries)
+	}
+
+	series := make([]MatrixSeries, 0, len(env.Data.Result))
+	for i, rs := range env.Data.Result {
+		if rs.Metric == nil {
+			return RangeResult{}, fmt.Errorf("%w: series[%d] missing metric label object", ErrInvalidResponse, i)
+		}
+		if rs.Values == nil {
+			return RangeResult{}, fmt.Errorf("%w: series[%d] missing values array", ErrInvalidResponse, i)
+		}
+		if len(rs.Values) > maxSamples {
+			return RangeResult{}, fmt.Errorf("%w: series[%d] returned %d samples, exceeds cap %d", ErrInvalidResponse, i, len(rs.Values), maxSamples)
+		}
+
+		labels := make(map[string]string, len(rs.Metric))
+		for k, v := range rs.Metric {
+			labels[k] = v
+		}
+
+		samples := make([]Sample, 0, len(rs.Values))
+		for j, pair := range rs.Values {
+			if len(pair) != 2 {
+				return RangeResult{}, fmt.Errorf("%w: series[%d].values[%d] must have 2 elements, got %d", ErrInvalidResponse, i, j, len(pair))
+			}
+			ts, err := parseTimestamp(pair[0])
+			if err != nil {
+				return RangeResult{}, fmt.Errorf("%w: series[%d].values[%d] invalid timestamp: %v", ErrInvalidResponse, i, j, err)
+			}
+			rawVal, parsedVal, err := parseSampleValue(pair[1])
+			if err != nil {
+				return RangeResult{}, fmt.Errorf("%w: series[%d].values[%d] invalid value: %v", ErrInvalidResponse, i, j, err)
+			}
+			samples = append(samples, Sample{
+				Labels:    labels,
+				Timestamp: ts,
+				Value:     parsedVal,
+				RawValue:  rawVal,
+			})
+		}
+
+		series = append(series, MatrixSeries{
+			Labels:  labels,
+			Samples: samples,
+		})
+	}
+
+	return RangeResult{
+		ResultType: env.Data.ResultType,
+		Series:     series,
+		Warnings:   append([]string(nil), env.Warnings...),
+		Infos:      append([]string(nil), env.Infos...),
+	}, nil
 }
 
 func (c *Client) buildQueryURL(expr string, evalTime time.Time) (string, error) {

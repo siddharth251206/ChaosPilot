@@ -17,6 +17,7 @@ All responses use `Content-Type: application/json; charset=utf-8`.
 | `GET`, `HEAD` | `/api/v1/incidents/{incident_id}` | `200 OK` / `404` / `503` | Full `incident.Incident` detail (note: `trigger_event_ids` returned inline). |
 | `GET`, `HEAD` | `/api/v1/incidents/{incident_id}/anomalies` | `200 OK` / `404` / `503` | Paginated anomaly episodes (`limit`, `cursor`; `ASC` by `opened_at, opening_event_id`). |
 | `GET`, `HEAD` | `/api/v1/incidents/{incident_id}/events` | `200 OK` / `404` / `503` | Paginated sanitized audit events (`limit`, `cursor`; `ASC` by `recorded_at, event_id`). |
+| `GET`, `HEAD` | `/api/v1/incidents/{incident_id}/evidence` | `200 OK` / `400` / `404` / `503` | Episode-scoped retrospective diagnostic evidence snapshot (`?opening_event_id=anom-...`; `120s` window ending at opening confirmation, `5s` step, `60s` rate window). |
 
 > **Security & Consistency Notice:** Incident endpoints are **unauthenticated, read-only local MVP APIs** bound to `127.0.0.1:8080` in `deploy/compose.yaml` and are **not suitable for public deployment**. Unknown/duplicate query params and malformed inputs return `400`; disabled persistence or unavailable storage returns `503`; unexpected errors return sanitized `500`. Audit `event_id` tie-breaking ensures deterministic pagination on equal timestamps — **not** database transaction commit order. `GetIncident` returns all `trigger_event_ids` inline (large-aggregate limitation on extreme-churn incidents).
 
@@ -103,6 +104,12 @@ curl -sS "http://127.0.0.1:8080/api/v1/incidents?service=order-service&status=OP
 curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2"
 curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/anomalies?limit=20"
 curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/events?limit=20"
+
+# Diagnostic evidence snapshot (after rebuilding chaospilot-api for Phase 8.1)
+# Experiment 013 timeout episode:
+curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6"
+# Experiment 014 latency-only episode:
+curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83"
 ```
 
 ---
@@ -126,10 +133,11 @@ CHAOSPILOT_RUN_LIVE_TELEMETRY_TESTS=1 go test -v ./internal/telemetry -run TestL
 
 ## Internal Packages (Milestone 2 Progress)
 
-- `internal/prometheus` — stdlib-only read-only instant-query client (`ADR-015`).
+- `internal/prometheus` — stdlib-only read-only instant-query and bounded matrix range-query (`QueryRange`) client (`ADR-015`, `ADR-026`).
 - `internal/telemetry` — deterministic snapshot collector with explicit validity states (`ADR-016`).
 - `internal/detection` — pure, stateless rule evaluator (`ADR-017`) and in-memory stateful anomaly detector with hysteresis & transition events (`ADR-018`).
 - `internal/monitoring` — opt-in (`CHAOSPILOT_MONITOR_ENABLED=true`) non-overlapping periodic loop with raw-source freshness validation & structured transition logging (`ADR-019`; enabled in `deploy/compose.yaml`, no DB/incidents/remediation yet).
-- `internal/incident` — versioned v1.0 anomaly event adapter (deterministic SHA-256 `event_id`) and pure deterministic incident lifecycle state machine (`ADR-020`; matches `contracts/*.v1.schema.json`, no persistence or HTTP endpoints yet).
-- `internal/storage/postgres` — bounded `pgx/v5` (`v5.13.0`) connection pool and transactional `IncidentRepository` with DB-level concurrent idempotency, payload-conflict detection, and optimistic concurrency (`ADR-022`; not wired into `cmd/api` or `/readyz` yet).
-- `internal/coordinator` — deterministic application-layer incident coordinator implementing same-service symptom correlation, global replay detection, bounded race retries, and `ESCALATED` blocking (`ADR-023`; not wired into `internal/monitoring` yet).
+- `internal/incident` — versioned v1.0 anomaly event adapter (deterministic SHA-256 `event_id`) and pure deterministic incident lifecycle state machine (`ADR-020`; matches `contracts/*.v1.schema.json`).
+- `internal/storage/postgres` — bounded `pgx/v5` (`v5.13.0`) connection pool and transactional `IncidentRepository` with DB-level concurrent idempotency, payload-conflict detection, optimistic concurrency, and keyset-paginated read queries (`ADR-022`, `ADR-025`).
+- `internal/coordinator` — deterministic application-layer incident coordinator implementing same-service symptom correlation, global replay detection, bounded race retries, and `ESCALATED` blocking (`ADR-023`).
+- `internal/evidence` — episode-scoped retrospective diagnostic evidence collector combining cutoff-filtered incident events, static topology, and bounded predefined Prometheus range queries (`ADR-026`).

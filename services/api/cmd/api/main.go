@@ -11,6 +11,7 @@ import (
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/config"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/detection"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/evidence"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/logging"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/monitoring"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/prometheus"
@@ -58,10 +59,11 @@ func run(ctx context.Context, logOut io.Writer) error {
 	)
 
 	var (
-		promClient     *prometheus.Client
-		pgDB           *postgres.DB
-		incidentReader server.IncidentReader
-		monDone        chan struct{}
+		promClient       *prometheus.Client
+		pgDB             *postgres.DB
+		incidentReader   server.IncidentReader
+		evidenceProvider server.EvidenceProvider
+		monDone          chan struct{}
 	)
 	if cfg.MonitorEnabled {
 		promClient, err = prometheus.New(cfg.PrometheusBaseURL, cfg.PrometheusTimeout)
@@ -143,10 +145,18 @@ func run(ctx context.Context, logOut io.Writer) error {
 				pgDB.Close()
 				return fmt.Errorf("create incident coordinator: %w", err)
 			}
+			evCollector, err := evidence.NewCollector(repo, promClient, evidence.Config{
+				QueryTimeout: cfg.PrometheusTimeout,
+			})
+			if err != nil {
+				pgDB.Close()
+				return fmt.Errorf("create diagnostic evidence collector: %w", err)
+			}
 			monCfg.Processor = coord
 			monCfg.EpisodeLister = repo
 			monCfg.StateRestorer = detector
 			incidentReader = repo
+			evidenceProvider = evCollector
 		}
 
 		runner, err := monitoring.New(collector, evaluator, detector, monCfg)
@@ -165,12 +175,13 @@ func run(ctx context.Context, logOut io.Writer) error {
 	}
 
 	srv, err := server.New(server.Options{
-		ListenAddr:      cfg.ListenAddr,
-		ServiceName:     serviceName,
-		Version:         version,
-		ShutdownTimeout: cfg.ShutdownTimeout,
-		Logger:          logger,
-		IncidentReader:  incidentReader,
+		ListenAddr:       cfg.ListenAddr,
+		ServiceName:      serviceName,
+		Version:          version,
+		ShutdownTimeout:  cfg.ShutdownTimeout,
+		Logger:           logger,
+		IncidentReader:   incidentReader,
+		EvidenceProvider: evidenceProvider,
 	})
 	if err != nil {
 		if pgDB != nil {

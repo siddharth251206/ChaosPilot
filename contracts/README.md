@@ -8,6 +8,7 @@ This directory holds explicit, versioned JSON Schema (Draft 2020-12) payloads de
 |---|---|---|
 | [anomaly-event.v1.schema.json](anomaly-event.v1.schema.json) | Versioned representation of `detection.TransitionEvent` with deterministic idempotency identity (`event_id`). | `services/api/internal/incident` |
 | [incident.v1.schema.json](incident.v1.schema.json) | Versioned incident lifecycle contract (strictly excludes fabricated RCA/confidence fields until Milestone 3 investigation contracts exist). | `services/api/internal/incident` |
+| [evidence-snapshot.v1.schema.json](evidence-snapshot.v1.schema.json) | Episode-scoped retrospective diagnostic evidence snapshot (bounded Prometheus range series, cutoff-filtered events, static topology, explicit missing/deferred evidence). | `services/api/internal/evidence` |
 
 ## Contract Boundaries & Versioning
 
@@ -66,3 +67,11 @@ All read endpoints (`GET`/`HEAD`) return `schema_version: "1.0"` envelopes and o
 - `GET /api/v1/incidents/{incident_id}/events` → `{schema_version, incident_id, items: AuditEvent[], limit, next_cursor?}` (`ASC` by `(recorded_at, event_id)`; payload sanitized via field allowlist). Tie-breaking guarantees deterministic pagination on equal timestamps — **not** transaction commit ordering.
 
 Standardized error payload: `{"error":"<code_slug>","message":"<sanitized_message>"}` (`400`, `404`, `405`, `503`, `500`).
+
+## Diagnostic Evidence Snapshot Contract (Phase 8.1, `ADR-026`)
+
+- `GET /api/v1/incidents/{incident_id}/evidence?opening_event_id=anom-...` returns a `schema_version: "1.0"` snapshot anchored strictly at `opening_event.confirmed_at` (`[anchor - 120s, anchor]`, `5s` step, `60s` rate window).
+- `snapshot_id` (`evid-<64 hex>`) and per-series `citation_id` (`cit-<64 hex>`) use canonical length-prefixed SHA-256 framing matching `event_id` conventions.
+- Missing, empty, non-finite, or invalid-domain series are never coerced to zero or healthy; `coverage_status: "complete"` means all predefined queries executed without error, not that every series had finite values.
+- `incident_context.current_metadata` is explicitly flagged `is_historical_snapshot: false`. Audit events and metric samples strictly after `window.end` are excluded without exposing post-cutoff event counts.
+- `configured_topology` reflects static service dependencies only — no Toxiproxy state, fault-injection commands, or ground-truth labels are exposed. Raw workload logs are marked `status: "deferred"`.
