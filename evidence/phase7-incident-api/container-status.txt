@@ -1,0 +1,7 @@
+NAME                           IMAGE                              STATUS                 PORTS
+chaospilot-chaospilot-api-1    chaospilot/api:v1                  Up 3 hours (healthy)   127.0.0.1:8080->8080/tcp
+chaospilot-order-service-1     chaospilot/order-service:v1        Up 3 hours (healthy)   127.0.0.1:8081->8081/tcp
+chaospilot-payment-service-1   chaospilot/payment-service:v2      Up 3 hours (healthy)   127.0.0.1:8082->8082/tcp
+chaospilot-postgres-1          postgres:17.12-alpine3.24          Up 3 hours (healthy)   5432/tcp
+chaospilot-prometheus-1        prom/prometheus:v3.17.0            Up 3 hours             127.0.0.1:9090->9090/tcp
+chaospilot-toxiproxy-1         ghcr.io/shopify/toxiproxy:2.12.0   Up 3 hours (healthy)   127.0.0.1:8474->8474/tcp

@@ -29,6 +29,7 @@ type Options struct {
 	Version         string
 	ShutdownTimeout time.Duration
 	Logger          *slog.Logger
+	IncidentReader  IncidentReader
 }
 
 // Server wraps the HTTP server, routing, middleware, and readiness lifecycle.
@@ -37,6 +38,7 @@ type Server struct {
 	version         string
 	logger          *slog.Logger
 	shutdownTimeout time.Duration
+	incidentReader  IncidentReader
 	ready           atomic.Bool
 	handler         http.Handler
 	httpServer      *http.Server
@@ -70,11 +72,16 @@ func New(opts Options) (*Server, error) {
 		version:         version,
 		logger:          opts.Logger,
 		shutdownTimeout: shutdownTimeout,
+		incidentReader:  opts.IncidentReader,
 	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.allowGETOrHEAD(s.handleHealthz))
 	mux.HandleFunc("/readyz", s.allowGETOrHEAD(s.handleReadyz))
+	mux.HandleFunc("/api/v1/incidents", s.allowGETOrHEAD(s.handleListIncidents))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}", s.allowGETOrHEAD(s.handleGetIncident))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/anomalies", s.allowGETOrHEAD(s.handleListIncidentAnomalies))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/events", s.allowGETOrHEAD(s.handleListIncidentEvents))
 	mux.HandleFunc("/{$}", s.allowGETOrHEAD(s.handleInfo))
 	mux.HandleFunc("/", s.handleNotFound)
 

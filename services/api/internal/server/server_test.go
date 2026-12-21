@@ -180,7 +180,7 @@ func TestHTTPErrors(t *testing.T) {
 		{
 			name:       "nested unknown path POST",
 			method:     http.MethodPost,
-			target:     "/api/v1/incidents",
+			target:     "/api/v1/unknown",
 			wantStatus: http.StatusNotFound,
 			wantError:  "not_found",
 		},

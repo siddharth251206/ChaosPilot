@@ -13,6 +13,12 @@ All responses use `Content-Type: application/json; charset=utf-8`.
 | `GET`, `HEAD` | `/healthz` | `200 OK` | Liveness probe. Returns `{"status":"alive"}` while the process is running (`HEAD` omits body). |
 | `GET`, `HEAD` | `/readyz` | `200 OK` / `503 Service Unavailable` | Readiness probe. Returns `{"status":"ready"}` when accepting traffic, or `{"status":"not_ready"}` during shutdown/unready state (`HEAD` omits body). |
 | `GET`, `HEAD` | `/` | `200 OK` | Service metadata (`service`, `version`, `status`) (`HEAD` omits body). |
+| `GET`, `HEAD` | `/api/v1/incidents` | `200 OK` / `503` | Paginated `IncidentSummary` list (`service`, `status`, `limit` `1..100` [default `20`], `cursor`). |
+| `GET`, `HEAD` | `/api/v1/incidents/{incident_id}` | `200 OK` / `404` / `503` | Full `incident.Incident` detail (note: `trigger_event_ids` returned inline). |
+| `GET`, `HEAD` | `/api/v1/incidents/{incident_id}/anomalies` | `200 OK` / `404` / `503` | Paginated anomaly episodes (`limit`, `cursor`; `ASC` by `opened_at, opening_event_id`). |
+| `GET`, `HEAD` | `/api/v1/incidents/{incident_id}/events` | `200 OK` / `404` / `503` | Paginated sanitized audit events (`limit`, `cursor`; `ASC` by `recorded_at, event_id`). |
+
+> **Security & Consistency Notice:** Incident endpoints are **unauthenticated, read-only local MVP APIs** bound to `127.0.0.1:8080` in `deploy/compose.yaml` and are **not suitable for public deployment**. Unknown/duplicate query params and malformed inputs return `400`; disabled persistence or unavailable storage returns `503`; unexpected errors return sanitized `500`. Audit `event_id` tie-breaking ensures deterministic pagination on equal timestamps — **not** database transaction commit order. `GetIncident` returns all `trigger_event_ids` inline (large-aggregate limitation on extreme-churn incidents).
 
 * Unknown paths return `404 Not Found` with `{"error":"not_found","message":"..."}`.
 * Unsupported HTTP methods on known paths return `405 Method Not Allowed` with an `Allow: GET, HEAD` header and `{"error":"method_not_allowed","message":"..."}`.
@@ -90,6 +96,13 @@ curl -i http://localhost:8080/unknown
 
 # Unsupported method (405 JSON)
 curl -i -X POST http://localhost:8080/healthz
+
+# Read-only incident APIs (after applying migration 0002 and rebuilding chaospilot-api)
+curl -sS "http://127.0.0.1:8080/api/v1/incidents?limit=20"
+curl -sS "http://127.0.0.1:8080/api/v1/incidents?service=order-service&status=OPEN"
+curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2"
+curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/anomalies?limit=20"
+curl -sS "http://127.0.0.1:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/events?limit=20"
 ```
 
 ---

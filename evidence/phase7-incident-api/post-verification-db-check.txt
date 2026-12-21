@@ -1,0 +1,17 @@
+             incident_id              | status | version | anomaly_count | event_count
+--------------------------------------+--------+---------+---------------+-------------
+ inc-ceecf6d702b7435874fe2769cdadbaa2 | OPEN   |       4 |             2 |           4
+(1 row)
+
+      datname
+-------------------
+ chaospilot
+ chaospilot_verify
+ postgres
+(3 rows)
+
+    rolname
+----------------
+ chaospilot
+ chaospilot_app
+(2 rows)

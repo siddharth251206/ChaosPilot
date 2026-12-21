@@ -483,3 +483,32 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * After restart, restored active anomalies require fresh underlying scrape observations and `3` consecutive recovery observations before clearing.
   * `CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED` defaults to `false` in `deploy/compose.yaml` until the developer manually provisions `chaospilot_app` on the main database.
 * **Revisit Trigger:** When HTTP incident APIs, manual escalation workflows, AI investigation, or multi-replica deployments require durable outbox queues or external health reporting.
+
+---
+
+## ADR-025: Read-Only Incident HTTP APIs, Keyset Pagination, and Local Security Boundaries
+
+* **Status:** Accepted
+* **Date:** 2026-12-21
+* **Context:** Experiment 013 (`EV-027`, `a3b2426`) verified automatic persistent incident creation and multi-rule correlation in PostgreSQL. Future operators and Python AI investigation agents need bounded, read-only HTTP access to incident state, anomaly episodes, and audit history without direct database credentials.
+* **Decision:**
+  * Expose four strictly read-only endpoints (`GET`/`HEAD` only; other methods return `405` with `Allow: GET, HEAD`) via the existing stdlib `net/http` `ServeMux` and reused `postgres.Repository` (no extra DB pool or bootstrap superuser):
+    * `GET /api/v1/incidents` (`service`, `status`, `limit`, `cursor`) — returns bounded `IncidentSummary` items with episode counts (`active_anomaly_count`, `total_anomaly_count`) rather than inline `trigger_event_ids`.
+    * `GET /api/v1/incidents/{incident_id}` — returns full `incident.Incident`.
+    * `GET /api/v1/incidents/{incident_id}/anomalies` (`limit`, `cursor`) — returns paginated `AnomalyEpisode` items ordered `ASC` by `(opened_at, opening_event_id)`.
+    * `GET /api/v1/incidents/{incident_id}/events` (`limit`, `cursor`) — returns paginated `AuditEvent` items ordered `ASC` by `(recorded_at, event_id)` with allowlist field sanitization on `payload` (defense-in-depth).
+  * Use opaque base64url JSON **keyset cursors** (`{t, id}`) with `limit+1` over-fetch, default limit `20`, and hard maximum `100`. Run episode/event pagination inside `READ ONLY REPEATABLE READ` transactions so existence checks (`404`) and page scans share one snapshot.
+  * Add purely additive migration [deploy/postgres/migrations/0002_incident_read_pagination_indexes.sql](deploy/postgres/migrations/0002_incident_read_pagination_indexes.sql) with tie-breaker-aligned indexes (`(opened_at DESC, incident_id DESC)`, `(status, opened_at DESC, incident_id DESC)`, `(service, opened_at DESC, incident_id DESC)`, `(incident_id, opened_at ASC, opening_event_id ASC)`). `incident_events_incident_recorded_at_idx` from `0001` already matches.
+  * Reject unknown/duplicate query params, malformed IDs/cursors/limits, and non-allowlisted `service` characters with `400`; return `503` when persistence is disabled or storage is unavailable; return sanitized `500` errors without leaking SQL/DSN details. Empty collections return `200` with `"items": []`.
+  * Keep `chaospilot-api` bound to `127.0.0.1:8080` in `deploy/compose.yaml` and explicitly warn that unauthenticated local MVP endpoints are **not** suitable for public exposure.
+* **Alternatives Considered:**
+  * *`OFFSET`/`LIMIT` pagination:* Degrades linearly at depth and can skip or duplicate rows as new incidents arrive.
+  * *Unbounded `/events` array:* Risks large memory/response spikes on long-lived incidents.
+  * *Embedding auth/RBAC/OIDC in MVP:* Premature while bound exclusively to local loopback; required before any non-local deployment.
+  * *Generic SQL or raw Prometheus proxy endpoints:* Violates least-privilege boundaries (`AGENTS.md` §3).
+* **Trade-offs & Consequences:**
+  * **Tie-breaker ordering ≠ commit ordering:** `(recorded_at, event_id)` guarantees deterministic pagination on equal timestamps, **not** PostgreSQL transaction commit order.
+  * **Large-aggregate limitation:** `GetIncident` still returns all `trigger_event_ids` inline in one `ARRAY(...)` subquery; long-lived incidents with thousands of reopened episodes will require paging or omitting that array in a future v2 endpoint.
+  * On tiny MVP tables, PostgreSQL may still prefer sequential scans over the `0002` indexes until row counts grow.
+  * Live verification of migration `0002`, `TestLivePostgresPaginationQueries` (`0.09s`), all `22` live HTTP captures (including equal-timestamp audit tie-breaking), and Experiment 013 historical record durability passed (`EV-028`, [evidence/phase7-incident-api/](evidence/phase7-incident-api/README.md)). Live **active-anomaly restart reconciliation** remains pending (distinct from historical durability).
+* **Revisit Trigger:** Before any non-loopback deployment (add auth/TLS/rate limiting), when adding mutation APIs (manual escalation resolution), or when Milestone 3 connects the Python investigation agent.

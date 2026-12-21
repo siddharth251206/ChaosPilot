@@ -58,9 +58,10 @@ func run(ctx context.Context, logOut io.Writer) error {
 	)
 
 	var (
-		promClient *prometheus.Client
-		pgDB       *postgres.DB
-		monDone    chan struct{}
+		promClient     *prometheus.Client
+		pgDB           *postgres.DB
+		incidentReader server.IncidentReader
+		monDone        chan struct{}
 	)
 	if cfg.MonitorEnabled {
 		promClient, err = prometheus.New(cfg.PrometheusBaseURL, cfg.PrometheusTimeout)
@@ -145,6 +146,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 			monCfg.Processor = coord
 			monCfg.EpisodeLister = repo
 			monCfg.StateRestorer = detector
+			incidentReader = repo
 		}
 
 		runner, err := monitoring.New(collector, evaluator, detector, monCfg)
@@ -168,6 +170,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 		Version:         version,
 		ShutdownTimeout: cfg.ShutdownTimeout,
 		Logger:          logger,
+		IncidentReader:  incidentReader,
 	})
 	if err != nil {
 		if pgDB != nil {

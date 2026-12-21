@@ -55,3 +55,14 @@ In our single-target MVP, a future incident manager (PostgreSQL phase) will corr
   - `http_error_ratio_5xx` opened at `2026-12-20T17:26:52.683511726Z`
   Both cleared simultaneously at `2026-12-20T17:29:02.156892377Z`. Without same-service correlation, future incident management would open two duplicate incidents, trigger two redundant investigations, and risk conflicting recovery actions for one underlying fault.
 - Persistence and correlation execution are intentionally **deferred** from Phase 7.1.
+
+## Read-Only Incident HTTP API Envelopes (Phase 7.5, `ADR-025`)
+
+All read endpoints (`GET`/`HEAD`) return `schema_version: "1.0"` envelopes and omit `next_cursor` when no further page exists (default `limit=20`, max `limit=100`; empty lists serialize as `"items": []`):
+
+- `GET /api/v1/incidents` → `{schema_version, items: IncidentSummary[], limit, next_cursor?}` (counts instead of inline `trigger_event_ids`; `DESC` by `(opened_at, incident_id)`).
+- `GET /api/v1/incidents/{incident_id}` → `{schema_version, incident: Incident}` (known limitation: `trigger_event_ids` returned inline).
+- `GET /api/v1/incidents/{incident_id}/anomalies` → `{schema_version, incident_id, items: AnomalyEpisode[], limit, next_cursor?}` (`ASC` by `(opened_at, opening_event_id)`).
+- `GET /api/v1/incidents/{incident_id}/events` → `{schema_version, incident_id, items: AuditEvent[], limit, next_cursor?}` (`ASC` by `(recorded_at, event_id)`; payload sanitized via field allowlist). Tie-breaking guarantees deterministic pagination on equal timestamps — **not** transaction commit ordering.
+
+Standardized error payload: `{"error":"<code_slug>","message":"<sanitized_message>"}` (`400`, `404`, `405`, `503`, `500`).
