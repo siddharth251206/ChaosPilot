@@ -1,6 +1,7 @@
-"""Minimal FastAPI service exposing health probes and deterministic evidence preparation.
+"""Minimal FastAPI service exposing health probes, context preparation, and bounded LangGraph execution.
 
-Does NOT execute LangGraph, external LLM calls, incident mutations, or recovery actions.
+Does NOT call external LLM APIs (deferred to Phase 8.4), mutate incidents, or execute recovery actions.
+A missing configured ModelProvider returns an explicit HTTP 503 investigator_not_configured response.
 """
 
 from __future__ import annotations
@@ -22,18 +23,31 @@ from investigator.evidence_client import (
     EvidenceUnavailableError,
     EvidenceValidationError,
 )
-from investigator.models import InvestigationRequest
+from investigator.graph import GraphLimits, InvestigationWorkflow
+from investigator.models import (
+    InvestigationExecutionRequest,
+    InvestigationRequest,
+    InvestigationResult,
+)
+from investigator.provider import ModelProvider
 
 
 def create_app(
     settings: Settings | None = None,
     evidence_client: EvidenceClient | None = None,
+    model_provider: ModelProvider | None = None,
+    graph_limits: GraphLimits | None = None,
 ) -> FastAPI:
     cfg = settings if settings is not None else load_settings()
     logging.basicConfig(level=cfg.log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logger = logging.getLogger("chaospilot.investigator")
 
     owns_client = evidence_client is None
+    limits = (
+        graph_limits
+        if graph_limits is not None
+        else GraphLimits(max_samples_in_context=cfg.max_samples_in_context)
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -41,6 +55,11 @@ def create_app(
             app.state.evidence_client = EvidenceClient(cfg)
         else:
             app.state.evidence_client = evidence_client
+        app.state.workflow = InvestigationWorkflow(
+            app.state.evidence_client,
+            model_provider,
+            limits=limits,
+        )
         try:
             yield
         finally:
@@ -53,6 +72,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = cfg
+    app.state.model_provider = model_provider
 
     @app.api_route("/healthz", methods=["GET", "HEAD"])
     async def healthz() -> JSONResponse:
@@ -82,6 +102,37 @@ def create_app(
         return build_investigation_context(
             snapshot,
             max_samples_per_series=cfg.max_samples_in_context,
+        )
+
+    @app.post("/api/v1/investigations", response_model=InvestigationResult)
+    async def run_investigation(req: InvestigationExecutionRequest, response: Response) -> JSONResponse:
+        if app.state.model_provider is None:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "investigator_not_configured",
+                    "message": "no model provider is configured; refusing to fabricate an RCA result",
+                },
+            )
+        workflow: InvestigationWorkflow = app.state.workflow
+        result = await workflow.run(req.incident_id, req.opening_event_id)
+        response.headers["X-ChaosPilot-Mode"] = "investigate"
+        status_code = 200
+        if result.status == "failed" and result.failure_reason in (
+            "evidence_unavailable",
+            "timeout",
+            "provider_error",
+            "investigator_not_configured",
+        ):
+            status_code = 503
+        elif result.status == "failed" and result.failure_reason == "evidence_not_found":
+            status_code = 404
+        elif result.status == "failed" and result.failure_reason == "evidence_bad_request":
+            status_code = 400
+        return JSONResponse(
+            status_code=status_code,
+            content=result.model_dump(mode="json", exclude_none=True),
+            headers={"X-ChaosPilot-Mode": "investigate"},
         )
 
     return app

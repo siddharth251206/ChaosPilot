@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/siddharth251206/ChaosPilot/contracts/investigation-execution-request.v1.schema.json",
+  "title": "ChaosPilot Investigation Execution Request (v1.0)",
+  "description": "Strict request contract for executing the bounded LangGraph investigation workflow (POST /api/v1/investigations). Read-only diagnostic operation; never executes recovery actions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "opening_event_id"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$"
+    },
+    "opening_event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$"
+    },
+    "mode": {
+      "type": "string",
+      "const": "investigate",
+      "default": "investigate"
+    }
+  }
+}

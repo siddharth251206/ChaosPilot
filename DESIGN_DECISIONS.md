@@ -563,3 +563,32 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * **Structural citation validity ≠ semantic proof:** Validating that a `citation_id` and number exist in the snapshot prevents fabricated citations, not faulty causal reasoning — semantic accuracy awaits offline replay evaluations.
   * Loopback-only unauthenticated MVP service; no LangGraph, LLM calls, Docker socket access, or recovery execution exist yet.
 * **Revisit Trigger:** Next phase adding bounded LangGraph orchestration with pluggable/mocked LLM adapter and offline replay evaluations over Experiment 010–014 fixtures.
+
+---
+
+## ADR-028: Bounded LangGraph Investigation Workflow and Provider Boundary
+
+* **Status:** Accepted
+* **Date:** 2026-12-21
+* **Context:** Phase 8.2 (`4320151`, `EV-031`) verified live Python→Go evidence preparation (`prepared-exp013.json`, `prepared-exp014.json`), confirmed deployment of both Phase 8.1 Go fixes (`live-go-exp014-post-rebuild.json`), and added deterministic citation validation. Phase 8.3 introduces real LangGraph orchestration (`langgraph==1.3.5`, `langchain-core==1.9.6`) behind a narrow asynchronous `ModelProvider` boundary **without** calling external LLMs yet (deferred to Phase 8.4).
+* **Decision:**
+  * Implement `agents/investigator/graph.py` using an actual compiled `langgraph.graph.StateGraph(InvestigationState)` with explicit nodes and conditional routing:
+    `fetch_evidence → prepare_context → assess_evidence → generate_proposal → validate_proposal → (done | retry | finalize_failure)`.
+  * Keep deterministic stages (`fetch_evidence`, `prepare_context`, `assess_evidence`, `validate_proposal`, `finalize_failure`) completely separate from the probabilistic `ModelProvider.generate_rca(ModelRequest) -> str` interface (`provider.py`).
+  * Enforce provisional execution budgets via `GraphLimits`:
+    * `max_evidence_fetches=1`, `max_model_attempts=2`, `max_validation_retries=1`
+    * `overall_timeout_seconds=30.0` (covering evidence fetch + graph execution + model calls via `asyncio.wait_for`)
+    * `recursion_limit=12` (passed in LangGraph `RunnableConfig`; `GraphRecursionError` maps to `budget_exhausted`)
+    * `max_input_bytes=256 KiB`, `max_output_bytes=64 KiB`, `max_feedback_bytes=2048`
+  * Add strict compatible Draft 2020-12 contracts [contracts/investigation-execution-request.v1.schema.json](contracts/investigation-execution-request.v1.schema.json) (`mode: "investigate"`) and [contracts/investigation-result.v1.schema.json](contracts/investigation-result.v1.schema.json) (`status`: `completed`/`insufficient_evidence`/`failed`, closed `failure_reason` enum, `proposal` present **iff** `status == "completed"`).
+  * Expose `POST /api/v1/investigations` alongside preserved `POST /api/v1/investigations/prepare`. When no `ModelProvider` is configured, return explicit HTTP `503` `{"error": "investigator_not_configured"}` — **never** silently fabricate fake RCA results.
+  * Require non-empty `uncertainty_notes` in validated proposals when `data_sufficiency == "partial"`; skip model invocation completely on `insufficient` evidence.
+* **Alternatives Considered:**
+  * *Custom Python `for`-loop instead of LangGraph:* Would diverge from the project architecture (`ARCHITECTURE.md`) and skip real `StateGraph` recursion/routing verification.
+  * *Wiring a real LLM SDK directly inside Phase 8.3:* Conflates orchestration bugs with provider latency, rate limits, and prompt variance.
+  * *Silent fallback to a canned RCA when unconfigured:* Dangerous misrepresentation of system capability.
+* **Trade-offs & Consequences:**
+  * Scripted provider tests verify **orchestration, budgets, routing, and fail-closed safety only** — not semantic RCA accuracy (deferred to Phase 8.4+ offline replay evaluations).
+  * Adding `langgraph` brings transitive dependencies (`langchain-core`, `langsmith`, etc.) inside `agents/.venv`; pinned `langgraph==1.3.5` keeps installs reproducible.
+  * No checkpoint persistence or streaming events yet (single bounded in-memory invocation per request).
+* **Revisit Trigger:** Phase 8.4 when integrating a real LLM provider implementation and running offline replay evaluations across recorded Experiment 010–014 fixtures.

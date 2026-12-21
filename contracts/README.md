@@ -11,6 +11,8 @@ This directory holds explicit, versioned JSON Schema (Draft 2020-12) payloads de
 | [evidence-snapshot.v1.schema.json](evidence-snapshot.v1.schema.json) | Episode-scoped retrospective diagnostic evidence snapshot (bounded Prometheus range series, cutoff-filtered events, optional `prior_background_events`, static topology, explicit missing/deferred evidence). | `services/api/internal/evidence`, `agents/investigator/models.py` |
 | [investigation-request.v1.schema.json](investigation-request.v1.schema.json) | Strict read-only request contract for Phase 8.2 investigation context preparation (`mode: "prepare_only"`). | `agents/investigator/models.py` |
 | [rca-proposal.v1.schema.json](rca-proposal.v1.schema.json) | Structured RCA output proposal contract (bounded uncalibrated confidence, closed safe action enum, required citations for `supported_hypothesis`, `no_action_escalate` for `insufficient_evidence`). | `agents/investigator/models.py`, `agents/investigator/validator.py` |
+| [investigation-execution-request.v1.schema.json](investigation-execution-request.v1.schema.json) | Execution request contract for `POST /api/v1/investigations` (`mode: "investigate"`). | `agents/investigator/models.py`, `agents/investigator/app.py` |
+| [investigation-result.v1.schema.json](investigation-result.v1.schema.json) | Explicit LangGraph investigation outcome (`completed` / `insufficient_evidence` / `failed`, closed `failure_reason` enum, `attempts`, `proposal` iff `completed`). | `agents/investigator/models.py`, `agents/investigator/graph.py` |
 
 ## Contract Boundaries & Versioning
 

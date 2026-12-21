@@ -1,8 +1,8 @@
 # ChaosPilot Investigation Service (`agents/`)
 
-Phase 8.2 delivers the deterministic, read-only Python 3.12 foundation for ChaosPilot's future AI investigation plane (`ARCHITECTURE.md`, `ADR-027`).
+Phase 8.3 delivers a bounded LangGraph (`langgraph==1.3.5`) investigation workflow behind a narrow async `ModelProvider` abstraction on top of the Phase 8.2 read-only foundation (`ARCHITECTURE.md`, `ADR-027`, `ADR-028`).
 
-> **Scope Boundary:** This service does **not** run LangGraph, call external LLMs, mutate incidents, hold actuator credentials, or execute recovery commands. `POST /api/v1/investigations/prepare` only fetches, validates, strips hindsight/prior-episode data from, and digests evidence into a bounded model-facing context (`mode: "prepare_only"`).
+> **Scope Boundary:** This service does **not** call external LLM APIs yet (Phase 8.4), mutate incidents, hold actuator credentials, or execute recovery commands. `POST /api/v1/investigations/prepare` performs deterministic context preparation only (`mode: "prepare_only"`). `POST /api/v1/investigations` returns explicit HTTP `503` `investigator_not_configured` when no `ModelProvider` is configured — it never fabricates fake RCA results.
 
 ## Modules
 
@@ -13,11 +13,13 @@ Phase 8.2 delivers the deterministic, read-only Python 3.12 foundation for Chaos
 | `investigator/evidence_client.py` | Bounded async read-only `httpx` client (`GET /api/v1/incidents/{incident_id}/evidence`), streaming byte cap, Draft 2020-12 JSON Schema validation, identity cross-check, sanitized errors (`400`/`404`/`503`/timeout/malformed). |
 | `investigator/context_builder.py` | Deterministic `build_investigation_context()` stripping `current_metadata` (hindsight) and prior closed episodes outside `[window.start, window.end]`, wrapping external text in `UntrustedText(treat_as_instructions=False)`, separating `observed_facts` vs `derived_metric_summaries` vs `missing_evidence`, and computing `evidence_content_digest` (`sha256:...`). |
 | `investigator/validator.py` | Deterministic `validate_rca_proposal()` checking Draft 2020-12 schema, exact incident/episode/snapshot/digest match, citation existence/status/value consistency, closed safe action enum, and unsafe text patterns. **Limitation:** structural citation validity does not prove semantic root-cause correctness. |
-| `investigator/app.py` | Minimal FastAPI app exposing `GET`/`HEAD /healthz`, `GET`/`HEAD /readyz`, and `POST /api/v1/investigations/prepare`. |
+| `investigator/provider.py` | Narrow async `ModelProvider` Protocol and bounded `ModelRequest` (zero real LLM calls; tests inject scripted doubles). |
+| `investigator/graph.py` | Compiled `langgraph.graph.StateGraph` (`fetch_evidence → prepare_context → assess_evidence → generate_proposal → validate_proposal → done/retry/finalize_failure`) enforcing `max_evidence_fetches=1`, `max_model_attempts=2`, `max_validation_retries=1`, `overall_timeout_seconds=30.0`, `recursion_limit=12`, and byte caps. |
+| `investigator/app.py` | Minimal FastAPI app exposing `GET`/`HEAD /healthz`, `GET`/`HEAD /readyz`, `POST /api/v1/investigations/prepare`, and `POST /api/v1/investigations` (`503 investigator_not_configured` if no provider). |
 
 ## Pinned Dependencies (`agents/.venv`, untracked)
 
-- Runtime ([requirements.txt](requirements.txt)): `fastapi==0.168.3`, `uvicorn==0.58.0`, `pydantic==2.14.4`, `httpx==0.29.0`, `jsonschema==4.26.0`
+- Runtime ([requirements.txt](requirements.txt)): `fastapi==0.168.3`, `uvicorn==0.58.0`, `pydantic==2.14.4`, `httpx==0.29.0`, `jsonschema==4.26.0`, `langgraph==1.3.5` (with `langchain-core==1.9.6`)
 - Dev/Test ([requirements-dev.txt](requirements-dev.txt)): `pytest==9.2.0`, `pytest-asyncio==1.5.0`, `ruff==0.17.8`
 
 ## Local Setup & Verification Commands

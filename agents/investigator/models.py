@@ -377,3 +377,64 @@ class RCAProposal(StrictModel):
         ):
             raise ValueError("insufficient_evidence must recommend no_action_escalate")
         return self
+
+
+FailureReason = Literal[
+    "investigator_not_configured",
+    "evidence_not_found",
+    "evidence_bad_request",
+    "evidence_unavailable",
+    "evidence_validation_failed",
+    "insufficient_evidence",
+    "malformed_output",
+    "validation_failed",
+    "provider_error",
+    "timeout",
+    "budget_exhausted",
+    "canceled",
+]
+
+
+class InvestigationExecutionRequest(StrictModel):
+    schema_version: Literal["1.0"] = SCHEMA_VERSION_V1
+    incident_id: str = Field(pattern=INCIDENT_ID_RE.pattern)
+    opening_event_id: str = Field(pattern=ANOMALY_EVENT_ID_RE.pattern)
+    mode: Literal["investigate"] = "investigate"
+
+
+class InvestigationAttempts(StrictModel):
+    evidence_fetches: int = Field(ge=0)
+    model_attempts: int = Field(ge=0)
+    validation_retries: int = Field(ge=0)
+
+
+class InvestigationResult(StrictModel):
+    schema_version: Literal["1.0"] = SCHEMA_VERSION_V1
+    incident_id: str = Field(pattern=INCIDENT_ID_RE.pattern)
+    opening_event_id: str = Field(pattern=ANOMALY_EVENT_ID_RE.pattern)
+    status: Literal["completed", "insufficient_evidence", "failed"]
+    failure_reason: FailureReason | None = None
+    error_detail: str | None = Field(default=None, max_length=1024)
+    snapshot_id: str | None = Field(default=None, pattern=SNAPSHOT_ID_RE.pattern)
+    evidence_content_digest: str | None = Field(default=None, pattern=DIGEST_RE.pattern)
+    coverage_status: Literal["complete", "partial", "unavailable"] | None = None
+    data_sufficiency: Literal["sufficient", "partial", "insufficient"] | None = None
+    attempts: InvestigationAttempts
+    proposal: RCAProposal | None = None
+    uncertainty_notes: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_result_invariants(self) -> InvestigationResult:
+        if self.status == "completed":
+            if self.proposal is None or self.snapshot_id is None or self.evidence_content_digest is None:
+                raise ValueError(
+                    "completed result requires proposal, snapshot_id, and evidence_content_digest"
+                )
+            if self.failure_reason is not None:
+                raise ValueError("completed result must not set failure_reason")
+        else:
+            if self.failure_reason is None:
+                raise ValueError("non-completed result requires failure_reason")
+            if self.proposal is not None:
+                raise ValueError("non-completed result must not contain a proposal")
+        return self
