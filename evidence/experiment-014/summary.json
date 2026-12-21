@@ -1,0 +1,280 @@
+{
+  "experiment_id": "experiment-014",
+  "date_utc": "2026-12-21",
+  "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+  "fault": {
+    "proxy": "payment-service",
+    "type": "latency",
+    "stream": "downstream",
+    "latency_ms": 1000,
+    "jitter_ms": 0,
+    "toxicity": 1.0,
+    "injected_utc_approx": "2026-12-21T11:03:15Z",
+    "removed_utc_approx": "2026-12-21T11:06:09Z",
+    "timestamp_precision": "\u00b11s (manual command timestamps)"
+  },
+  "restart_verification": {
+    "developer_restart_cmd_start_utc": "2026-12-21T11:04:33Z",
+    "developer_restart_cmd_end_utc": "2026-12-21T11:04:34Z",
+    "graceful_shutdown_started_log_utc": "2026-12-21T11:04:33.75872724Z",
+    "monitoring_stopped_pending_events": 0,
+    "service_stopped_cleanly_log_utc": "2026-12-21T11:04:33.759153329Z",
+    "startup_reconciliation_log_utc": "2026-12-21T11:04:34.518617716Z",
+    "startup_reconciliation": {
+      "time": "2026-12-21T11:04:34.518617716Z",
+      "level": "INFO",
+      "msg": "startup reconciliation completed",
+      "active_episodes_restored": 1,
+      "escalated_episodes": 0,
+      "recovered_from_unavailable": false
+    },
+    "http_listening_log_utc": "2026-12-21T11:04:34.522524128Z",
+    "persisted_events_total_in_exp014_window": 2,
+    "persisted_events": [
+      {
+        "time": "2026-12-21T11:03:39.69814678Z",
+        "level": "INFO",
+        "msg": "anomaly persisted",
+        "outcome": "attached",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+        "service": "order-service",
+        "rule_id": "http_p95_latency",
+        "replayed": false
+      },
+      {
+        "time": "2026-12-21T11:07:14.665308716Z",
+        "level": "INFO",
+        "msg": "anomaly persisted",
+        "outcome": "cleared",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+        "service": "order-service",
+        "rule_id": "http_p95_latency",
+        "replayed": false
+      }
+    ],
+    "duplicate_opening_events": 0,
+    "additional_incidents_created": 0,
+    "premature_clearance": false,
+    "note": "Graceful SIGTERM shutdown (pending_events=0) verified; does NOT prove arbitrary SIGKILL/hard-crash tolerance or exact client-perceived HTTP downtime."
+  },
+  "postgres_and_http_verification": {
+    "incident_count": 1,
+    "incident_status": "OPEN",
+    "incident_version": 6,
+    "anomaly_episodes_count": 3,
+    "active_episodes_final": 0,
+    "audit_events_count": 6,
+    "sha256_all_matched": true,
+    "sha256_checks": [
+      {
+        "event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+        "rule_id": "http_p95_latency",
+        "type": "anomaly_opened",
+        "confirmed_at_ns": "2026-12-20T19:12:18.365982643Z",
+        "recomputed_match": true
+      },
+      {
+        "event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+        "rule_id": "http_error_ratio_5xx",
+        "type": "anomaly_opened",
+        "confirmed_at_ns": "2026-12-20T19:12:28.366253171Z",
+        "recomputed_match": true
+      },
+      {
+        "event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+        "rule_id": "http_p95_latency",
+        "type": "anomaly_cleared",
+        "confirmed_at_ns": "2026-12-20T19:14:57.929390308Z",
+        "recomputed_match": true
+      },
+      {
+        "event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+        "rule_id": "http_error_ratio_5xx",
+        "type": "anomaly_cleared",
+        "confirmed_at_ns": "2026-12-20T19:14:57.929390308Z",
+        "recomputed_match": true
+      },
+      {
+        "event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+        "rule_id": "http_p95_latency",
+        "type": "anomaly_opened",
+        "confirmed_at_ns": "2026-12-21T11:03:39.629735974Z",
+        "recomputed_match": true
+      },
+      {
+        "event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+        "rule_id": "http_p95_latency",
+        "type": "anomaly_cleared",
+        "confirmed_at_ns": "2026-12-21T11:07:14.624838091Z",
+        "recomputed_match": true
+      }
+    ],
+    "http_matches_postgres": true,
+    "exp014_episode_3": {
+      "opening_event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+      "opening_first_observed_at": "2026-12-21T11:03:29.630106097Z",
+      "opening_confirmed_at": "2026-12-21T11:03:39.629735974Z",
+      "opening_observed_p95_s": 1.351923076923077,
+      "opening_threshold_s": 0.5,
+      "opening_consecutive_count": 3,
+      "clearing_event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+      "clearing_first_observed_at": "2026-12-21T11:07:04.626185107Z",
+      "clearing_confirmed_at": "2026-12-21T11:07:14.624838091Z",
+      "clearing_observed_p95_s": 0.002482303370786517,
+      "clearing_threshold_s": 0.3,
+      "clearing_consecutive_count": 3
+    },
+    "trigger_event_ids_count": 3
+  },
+  "derived_durations_seconds": {
+    "fault_duration_approx": 174.0,
+    "time_to_detection_approx": 24.629736,
+    "first_breach_onset_approx": 14.630106,
+    "breach_confirmation_duration": 9.99963,
+    "removal_to_clearance_approx": 65.624838,
+    "window_aging_to_first_recovery_approx": 55.626185,
+    "recovery_confirmation_duration": 9.998653,
+    "active_anomaly_duration": 214.995102,
+    "open_confirm_to_persist_log_ms": 68.411,
+    "clear_confirm_to_persist_log_ms": 40.471,
+    "process_stop_to_listen_log_span_ms": 763.371
+  },
+  "traffic_verification": {
+    "total_requests": 674,
+    "unique_req_ids": 674,
+    "status_counts": {
+      "201": 674
+    },
+    "latency_ms_min": 1.55,
+    "latency_ms_avg": 169.89,
+    "latency_ms_max": 1024.79,
+    "summary_footer": [
+      "--- Summary ---",
+      "total=674 http_2xx=674 http_402=0 http_4xx_other=0 http_5xx=0 transport_errors=0",
+      "elapsed_s=479.357 effective_rps=1.406 latency_ms_min=1.55 latency_ms_avg=169.89 latency_ms_max=1024.79"
+    ],
+    "high_latency_count_gt_100ms": 112,
+    "high_latency_first": {
+      "ts": "2026-12-21T11:03:15Z",
+      "seq": 186,
+      "latency_ms": 998.89
+    },
+    "high_latency_last": {
+      "ts": "2026-12-21T11:06:07Z",
+      "seq": 297,
+      "latency_ms": 1007.84
+    },
+    "restart_window_requests_11_04_30_to_38": [
+      {
+        "ts": "2026-12-21T11:04:30Z",
+        "seq": 234,
+        "status": "201",
+        "latency_ms": 1008.95
+      },
+      {
+        "ts": "2026-12-21T11:04:31Z",
+        "seq": 235,
+        "status": "201",
+        "latency_ms": 1002.38
+      },
+      {
+        "ts": "2026-12-21T11:04:33Z",
+        "seq": 236,
+        "status": "201",
+        "latency_ms": 988.36
+      },
+      {
+        "ts": "2026-12-21T11:04:34Z",
+        "seq": 237,
+        "status": "201",
+        "latency_ms": 1008.05
+      },
+      {
+        "ts": "2026-12-21T11:04:36Z",
+        "seq": 238,
+        "status": "201",
+        "latency_ms": 1008.3
+      },
+      {
+        "ts": "2026-12-21T11:04:37Z",
+        "seq": 239,
+        "status": "201",
+        "latency_ms": 1008.69
+      }
+    ]
+  },
+  "prometheus_verification": {
+    "up_order_service": {
+      "samples": 109,
+      "min": 1.0,
+      "max": 1.0,
+      "all_up": true
+    },
+    "up_payment_service": {
+      "samples": 109,
+      "min": 1.0,
+      "max": 1.0,
+      "all_up": true
+    },
+    "order_201_delta": {
+      "start_ts": 1797850900,
+      "start_val": 2.0,
+      "end_ts": 1797851400,
+      "end_val": 674.0,
+      "delta": 672.0
+    },
+    "order_504_delta": null,
+    "order_502_delta": null,
+    "payment_200_delta": {
+      "start_ts": 1797850900,
+      "start_val": 5.0,
+      "end_ts": 1797851400,
+      "end_val": 674.0,
+      "delta": 669.0
+    },
+    "dep_success_delta": {
+      "start_ts": 1797850900,
+      "start_val": 2.0,
+      "end_ts": 1797851400,
+      "end_val": 674.0,
+      "delta": 672.0
+    },
+    "dep_timeout_delta": null,
+    "dep_transport_error_delta": null,
+    "order_5xx_ratio_max": {
+      "max": 0.0,
+      "ts_utc": "2026-12-21T11:01:45+00:00"
+    },
+    "order_p95_max_s": {
+      "max": 1.475,
+      "ts_utc": "2026-12-21T11:04:15+00:00"
+    },
+    "payment_p95_max_s": {
+      "max": 0.000976603788379465,
+      "ts_utc": "2026-12-21T11:01:45+00:00"
+    },
+    "dep_p95_max_s": {
+      "max": 1.475,
+      "ts_utc": "2026-12-21T11:04:15+00:00"
+    },
+    "pre_traffic_11_01_30Z_http_series": 0,
+    "pre_traffic_11_01_30Z_dep_series": 0,
+    "all_raw_http_end_counters": [
+      {
+        "job": "payment-service",
+        "code": "200",
+        "end_val": 674.0
+      },
+      {
+        "job": "order-service",
+        "code": "201",
+        "end_val": 674.0
+      }
+    ],
+    "restart_window_11_04_20_to_50_all_up": true,
+    "restart_window_11_04_20_to_50_max_5xx": 0.0,
+    "counter_exact_match_note": "http_requests_total and dependency_requests_total had 0 series at 11:01:30Z (created on first traffic at 11:01:34Z); final counters equal exactly 674 (order 201, payment 200, dep success). The earlier start_val=2/5 at 11:01:40Z reflected the first scrape after traffic began."
+  }
+}

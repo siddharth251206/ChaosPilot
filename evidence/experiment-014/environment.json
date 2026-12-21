@@ -1,0 +1,32 @@
+{
+  "captured_utc": "2026-12-21T11:14:42Z",
+  "timezone": "UTC (Etc/UTC, +0000)",
+  "experiment_window": {
+    "start": "2026-12-21T11:01:00Z",
+    "end": "2026-12-21T11:10:00Z",
+    "step": "5s"
+  },
+  "prometheus_buildinfo": {
+    "version": "3.17.0",
+    "revision": "09044a3c117f4690a75518ae0ef591a9c7181939",
+    "branch": "HEAD",
+    "buildUser": "root@3af7b7cf674a",
+    "buildDate": "20261211-08:25:24",
+    "goVersion": "go1.27.4"
+  },
+  "prometheus_runtimeinfo": {
+    "startTime": "2026-12-21T06:53:27.892070627Z",
+    "CWD": "/prometheus",
+    "hostname": "3d191edbc298",
+    "serverTime": "2026-12-21T11:14:42.311604074Z",
+    "reloadConfigSuccess": true,
+    "lastConfigTime": "2026-12-21T06:53:28Z",
+    "corruptionCount": 0,
+    "goroutineCount": 36,
+    "GOMAXPROCS": 6,
+    "GOMEMLIMIT": 7495693516,
+    "GOGC": "75",
+    "GODEBUG": "",
+    "storageRetention": "1w or 1GiB"
+  }
+}

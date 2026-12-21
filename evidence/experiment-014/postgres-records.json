@@ -1,0 +1,179 @@
+{
+  "incidents": [
+    {
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "schema_version": "1.0",
+      "service": "order-service",
+      "status": "OPEN",
+      "opened_at": "2026-12-20T19:12:18.365982+00:00",
+      "updated_at": "2026-12-21T11:07:14.624838+00:00",
+      "resolved_at": null,
+      "escalated_at": null,
+      "escalation_reason": null,
+      "version": 6
+    }
+  ],
+  "incident_anomalies": [
+    {
+      "id": 1,
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "rule_id": "http_p95_latency",
+      "opening_event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+      "clearing_event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+      "opened_at": "2026-12-20T19:12:18.365982+00:00",
+      "cleared_at": "2026-12-20T19:14:57.92939+00:00"
+    },
+    {
+      "id": 2,
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "rule_id": "http_error_ratio_5xx",
+      "opening_event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+      "clearing_event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+      "opened_at": "2026-12-20T19:12:28.366253+00:00",
+      "cleared_at": "2026-12-20T19:14:57.92939+00:00"
+    },
+    {
+      "id": 3,
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "rule_id": "http_p95_latency",
+      "opening_event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+      "clearing_event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+      "opened_at": "2026-12-21T11:03:39.629735+00:00",
+      "cleared_at": "2026-12-21T11:07:14.624838+00:00"
+    }
+  ],
+  "incident_events": [
+    {
+      "event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_opened",
+      "source_anomaly_event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+      "recorded_at": "2026-12-20T19:12:18.365982+00:00",
+      "payload": {
+        "type": "anomaly_opened",
+        "unit": "seconds",
+        "reason": "latency_threshold_exceeded",
+        "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 2.063889 seconds exceeds threshold 0.500000 seconds",
+        "rule_id": "http_p95_latency",
+        "service": "order-service",
+        "event_id": "anom-a71f053f901efad03de2c884854caa63ba014310e2adadbad84bd411e242535a",
+        "observed": 2.063888888888889,
+        "threshold": 0.5,
+        "confirmed_at": "2026-12-20T19:12:18.365982643Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-20T19:12:08.420156635Z"
+      }
+    },
+    {
+      "event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_opened",
+      "source_anomaly_event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+      "recorded_at": "2026-12-20T19:12:28.366253+00:00",
+      "payload": {
+        "type": "anomaly_opened",
+        "unit": "ratio_0_1",
+        "reason": "error_ratio_threshold_exceeded",
+        "message": "anomaly opened after 3 consecutive breaches: HTTP 5xx error ratio 0.254902 ratio_0_1 exceeds threshold 0.100000 ratio_0_1",
+        "rule_id": "http_error_ratio_5xx",
+        "service": "order-service",
+        "event_id": "anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6",
+        "observed": 0.2549019607843137,
+        "threshold": 0.1,
+        "confirmed_at": "2026-12-20T19:12:28.366253171Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-20T19:12:18.365982643Z"
+      }
+    },
+    {
+      "event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_cleared",
+      "source_anomaly_event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+      "recorded_at": "2026-12-20T19:14:57.92939+00:00",
+      "payload": {
+        "type": "anomaly_cleared",
+        "unit": "seconds",
+        "reason": "ok",
+        "message": "anomaly cleared after 3 consecutive recovery observations",
+        "rule_id": "http_p95_latency",
+        "service": "order-service",
+        "event_id": "anom-19f32c398f4eb74e1ba1dec0df46ffb9ce5b4e176a0efa5f71e7f3eec02b5c29",
+        "observed": 0.002463392857142857,
+        "threshold": 0.3,
+        "confirmed_at": "2026-12-20T19:14:57.929390308Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-20T19:14:47.931179203Z"
+      }
+    },
+    {
+      "event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_cleared",
+      "source_anomaly_event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+      "recorded_at": "2026-12-20T19:14:57.92939+00:00",
+      "payload": {
+        "type": "anomaly_cleared",
+        "unit": "ratio_0_1",
+        "reason": "ok",
+        "message": "anomaly cleared after 3 consecutive recovery observations",
+        "rule_id": "http_error_ratio_5xx",
+        "service": "order-service",
+        "event_id": "anom-b050edb83cf1be99c2dd58c823c201b84da7eaf31868c572296450642b4e929c",
+        "observed": 0,
+        "threshold": 0.05,
+        "confirmed_at": "2026-12-20T19:14:57.929390308Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-20T19:14:47.931179203Z"
+      }
+    },
+    {
+      "event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_opened",
+      "source_anomaly_event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+      "recorded_at": "2026-12-21T11:03:39.629735+00:00",
+      "payload": {
+        "type": "anomaly_opened",
+        "unit": "seconds",
+        "reason": "latency_threshold_exceeded",
+        "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 1.351923 seconds exceeds threshold 0.500000 seconds",
+        "rule_id": "http_p95_latency",
+        "service": "order-service",
+        "event_id": "anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83",
+        "observed": 1.351923076923077,
+        "threshold": 0.5,
+        "confirmed_at": "2026-12-21T11:03:39.629735974Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-21T11:03:29.630106097Z"
+      }
+    },
+    {
+      "event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_cleared",
+      "source_anomaly_event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+      "recorded_at": "2026-12-21T11:07:14.624838+00:00",
+      "payload": {
+        "type": "anomaly_cleared",
+        "unit": "seconds",
+        "reason": "ok",
+        "message": "anomaly cleared after 3 consecutive recovery observations",
+        "rule_id": "http_p95_latency",
+        "service": "order-service",
+        "event_id": "anom-41f17c81b32986c77c0d5c054bc1ceef88e7de377763b8d3a69648429494a877",
+        "observed": 0.002482303370786517,
+        "threshold": 0.3,
+        "confirmed_at": "2026-12-21T11:07:14.624838091Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-21T11:07:04.626185107Z"
+      }
+    }
+  ]
+}
