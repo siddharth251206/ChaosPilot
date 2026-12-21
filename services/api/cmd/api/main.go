@@ -7,11 +7,15 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/config"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/detection"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/evidence"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigation"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigator"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigatorclient"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/logging"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/monitoring"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/prometheus"
@@ -56,6 +60,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 		"prometheus_timeout", cfg.PrometheusTimeout.String(),
 		"monitor_enabled", cfg.MonitorEnabled,
 		"incident_persistence_enabled", cfg.IncidentPersistenceEnabled,
+		"investigator_enabled", cfg.InvestigatorEnabled,
 	)
 
 	var (
@@ -63,6 +68,9 @@ func run(ctx context.Context, logOut io.Writer) error {
 		pgDB             *postgres.DB
 		incidentReader   server.IncidentReader
 		evidenceProvider server.EvidenceProvider
+		investigationSvc server.InvestigationService
+		invClient        *investigatorclient.Client
+		triggerTimeout   time.Duration
 		monDone          chan struct{}
 	)
 	if cfg.MonitorEnabled {
@@ -157,6 +165,52 @@ func run(ctx context.Context, logOut io.Writer) error {
 			monCfg.StateRestorer = detector
 			incidentReader = repo
 			evidenceProvider = evCollector
+
+			if cfg.InvestigatorEnabled {
+				invClient, err = investigatorclient.New(cfg.InvestigatorBaseURL, cfg.InvestigatorTimeout)
+				if err != nil {
+					pgDB.Close()
+					return fmt.Errorf("create investigator client: %w", err)
+				}
+				defer invClient.CloseIdleConnections()
+
+				orch, err := investigator.New(repo, invClient, investigator.Config{
+					PromptVersion:   cfg.InvestigatorPromptVersion,
+					ProviderName:    cfg.InvestigatorProviderName,
+					ConfiguredModel: cfg.InvestigatorModel,
+					Timeout:         cfg.InvestigatorTimeout,
+					LeaseDuration:   cfg.InvestigatorLeaseDuration,
+					ExecutionConfig: investigation.ExecutionConfig{
+						MaxModelAttempts:     cfg.InvestigatorMaxModelAttempt,
+						MaxValidationRetries: cfg.InvestigatorMaxValRetries,
+						MaxOutputTokens:      cfg.InvestigatorMaxOutputTokens,
+						Temperature:          cfg.InvestigatorTemperature,
+						OverallTimeoutSec:    cfg.InvestigatorTimeout.Seconds(),
+						MaxSamplesPerSeries:  cfg.InvestigatorMaxSamples,
+					},
+					Logger: logger,
+				})
+				if err != nil {
+					pgDB.Close()
+					return fmt.Errorf("create investigation orchestrator: %w", err)
+				}
+				reconciled, recErr := orch.ReconcileExpiredLeases(ctx, 50)
+				if recErr != nil {
+					logger.Warn("startup investigation lease reconciliation failed", "error", recErr.Error())
+				} else if len(reconciled) > 0 {
+					logger.Warn("reconciled expired investigation leases to UNCERTAIN on startup", "count", len(reconciled))
+				}
+				investigationSvc = orch
+				triggerTimeout = cfg.InvestigatorTimeout + 15*time.Second
+				logger.Info("durable investigation orchestration enabled",
+					"investigator_base_url", cfg.InvestigatorBaseURL,
+					"investigator_timeout", cfg.InvestigatorTimeout.String(),
+					"investigator_lease_duration", cfg.InvestigatorLeaseDuration.String(),
+					"provider_name", cfg.InvestigatorProviderName,
+					"configured_model", cfg.InvestigatorModel,
+					"prompt_version", cfg.InvestigatorPromptVersion,
+				)
+			}
 		}
 
 		runner, err := monitoring.New(collector, evaluator, detector, monCfg)
@@ -179,9 +233,11 @@ func run(ctx context.Context, logOut io.Writer) error {
 		ServiceName:      serviceName,
 		Version:          version,
 		ShutdownTimeout:  cfg.ShutdownTimeout,
+		TriggerTimeout:   triggerTimeout,
 		Logger:           logger,
 		IncidentReader:   incidentReader,
 		EvidenceProvider: evidenceProvider,
+		InvestigationSvc: investigationSvc,
 	})
 	if err != nil {
 		if pgDB != nil {

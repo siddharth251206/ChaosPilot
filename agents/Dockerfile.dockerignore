@@ -1,0 +1,18 @@
+# BuildKit per-Dockerfile ignore list for `docker build -f agents/Dockerfile .`
+# Default deny everything, then allow strictly the runtime source & schema contracts.
+**
+!agents/requirements.txt
+!agents/investigator
+!agents/investigator/**
+!contracts/*.schema.json
+
+# Explicit defense-in-depth exclusions (never enter image build context).
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.venv
+**/.env
+**/.env.*
+**/*.pem
+**/*.key

@@ -10,66 +10,89 @@ import (
 )
 
 const (
-	DefaultListenAddr                 = ":8080"
-	DefaultLogLevel                   = "info"
-	DefaultShutdownTimeout            = 10 * time.Second
-	DefaultPrometheusBaseURL          = "http://127.0.0.1:9090"
-	DefaultPrometheusTimeout          = 3 * time.Second
-	DefaultMonitorEnabled             = false
-	DefaultMonitorInterval            = 5 * time.Second
-	DefaultTelemetryWindow            = 60 * time.Second
-	DefaultTelemetryMaxSampleAge      = 15 * time.Second
-	DefaultTelemetryCollectionTimeout = 10 * time.Second
-	DefaultDetectMaxLatencyP95        = 0.5
-	DefaultDetectRecoverLatencyP95    = 0.3
-	DefaultDetectMaxErrorRatio        = 0.10
-	DefaultDetectRecoverErrorRatio    = 0.05
-	DefaultDetectMinRequests          = 10.0
-	DefaultDetectConsecutiveBreaches  = 3
-	DefaultDetectConsecutiveRecover   = 3
-	DefaultDetectMaxObservationGap    = 15 * time.Second
-	DefaultIncidentPersistenceEnabled = false
-	DefaultDBHost                     = "postgres"
-	DefaultDBPort                     = "5432"
-	DefaultDBName                     = "chaospilot"
-	DefaultDBSSLMode                  = "disable"
-	DefaultDBMaxConns                 = int32(5)
-	DefaultDBConnectTimeout           = 5 * time.Second
-	DefaultDBQueryTimeout             = 5 * time.Second
-	DefaultMonitorMaxPendingBatch     = 64
+	DefaultListenAddr                  = ":8080"
+	DefaultLogLevel                    = "info"
+	DefaultShutdownTimeout             = 10 * time.Second
+	DefaultPrometheusBaseURL           = "http://127.0.0.1:9090"
+	DefaultPrometheusTimeout           = 3 * time.Second
+	DefaultMonitorEnabled              = false
+	DefaultMonitorInterval             = 5 * time.Second
+	DefaultTelemetryWindow             = 60 * time.Second
+	DefaultTelemetryMaxSampleAge       = 15 * time.Second
+	DefaultTelemetryCollectionTimeout  = 10 * time.Second
+	DefaultDetectMaxLatencyP95         = 0.5
+	DefaultDetectRecoverLatencyP95     = 0.3
+	DefaultDetectMaxErrorRatio         = 0.10
+	DefaultDetectRecoverErrorRatio     = 0.05
+	DefaultDetectMinRequests           = 10.0
+	DefaultDetectConsecutiveBreaches   = 3
+	DefaultDetectConsecutiveRecover    = 3
+	DefaultDetectMaxObservationGap     = 15 * time.Second
+	DefaultIncidentPersistenceEnabled  = false
+	DefaultDBHost                      = "postgres"
+	DefaultDBPort                      = "5432"
+	DefaultDBName                      = "chaospilot"
+	DefaultDBSSLMode                   = "disable"
+	DefaultDBMaxConns                  = int32(5)
+	DefaultDBConnectTimeout            = 5 * time.Second
+	DefaultDBQueryTimeout              = 5 * time.Second
+	DefaultMonitorMaxPendingBatch      = 64
+	DefaultInvestigatorEnabled         = false
+	DefaultInvestigatorBaseURL         = "http://127.0.0.1:8090"
+	DefaultInvestigatorTimeout         = 35 * time.Second
+	DefaultInvestigatorLeaseDuration   = 45 * time.Second
+	DefaultInvestigatorProviderName    = "gemini"
+	DefaultInvestigatorPromptVersion   = "rca-v1.0"
+	DefaultInvestigatorMaxModelAttempt = 2
+	DefaultInvestigatorMaxValRetries   = 1
+	DefaultInvestigatorMaxOutputTokens = 2048
+	DefaultInvestigatorTemperature     = 0.0
+	DefaultInvestigatorMaxSamples      = 25
 )
 
 // Config holds immutable runtime configuration for the ChaosPilot API service.
 type Config struct {
-	ListenAddr                 string
-	LogLevel                   string
-	ShutdownTimeout            time.Duration
-	PrometheusBaseURL          string
-	PrometheusTimeout          time.Duration
-	MonitorEnabled             bool
-	MonitorInterval            time.Duration
-	TelemetryWindow            time.Duration
-	TelemetryMaxSampleAge      time.Duration
-	TelemetryCollectionTimeout time.Duration
-	DetectMaxLatencyP95        float64
-	DetectRecoverLatencyP95    float64
-	DetectMaxErrorRatio        float64
-	DetectRecoverErrorRatio    float64
-	DetectMinRequests          float64
-	DetectConsecutiveBreaches  int
-	DetectConsecutiveRecover   int
-	DetectMaxObservationGap    time.Duration
-	IncidentPersistenceEnabled bool
-	DBHost                     string
-	DBPort                     string
-	DBName                     string
-	DBUser                     string
-	DBPassword                 string
-	DBSSLMode                  string
-	DBMaxConns                 int32
-	DBConnectTimeout           time.Duration
-	DBQueryTimeout             time.Duration
-	MonitorMaxPendingBatch     int
+	ListenAddr                  string
+	LogLevel                    string
+	ShutdownTimeout             time.Duration
+	PrometheusBaseURL           string
+	PrometheusTimeout           time.Duration
+	MonitorEnabled              bool
+	MonitorInterval             time.Duration
+	TelemetryWindow             time.Duration
+	TelemetryMaxSampleAge       time.Duration
+	TelemetryCollectionTimeout  time.Duration
+	DetectMaxLatencyP95         float64
+	DetectRecoverLatencyP95     float64
+	DetectMaxErrorRatio         float64
+	DetectRecoverErrorRatio     float64
+	DetectMinRequests           float64
+	DetectConsecutiveBreaches   int
+	DetectConsecutiveRecover    int
+	DetectMaxObservationGap     time.Duration
+	IncidentPersistenceEnabled  bool
+	DBHost                      string
+	DBPort                      string
+	DBName                      string
+	DBUser                      string
+	DBPassword                  string
+	DBSSLMode                   string
+	DBMaxConns                  int32
+	DBConnectTimeout            time.Duration
+	DBQueryTimeout              time.Duration
+	MonitorMaxPendingBatch      int
+	InvestigatorEnabled         bool
+	InvestigatorBaseURL         string
+	InvestigatorTimeout         time.Duration
+	InvestigatorLeaseDuration   time.Duration
+	InvestigatorProviderName    string
+	InvestigatorModel           string
+	InvestigatorPromptVersion   string
+	InvestigatorMaxModelAttempt int
+	InvestigatorMaxValRetries   int
+	InvestigatorMaxOutputTokens int
+	InvestigatorTemperature     float64
+	InvestigatorMaxSamples      int
 }
 
 // Load reads service configuration from process environment variables.
@@ -84,33 +107,44 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	cfg := Config{
-		ListenAddr:                 DefaultListenAddr,
-		LogLevel:                   DefaultLogLevel,
-		ShutdownTimeout:            DefaultShutdownTimeout,
-		PrometheusBaseURL:          DefaultPrometheusBaseURL,
-		PrometheusTimeout:          DefaultPrometheusTimeout,
-		MonitorEnabled:             DefaultMonitorEnabled,
-		MonitorInterval:            DefaultMonitorInterval,
-		TelemetryWindow:            DefaultTelemetryWindow,
-		TelemetryMaxSampleAge:      DefaultTelemetryMaxSampleAge,
-		TelemetryCollectionTimeout: DefaultTelemetryCollectionTimeout,
-		DetectMaxLatencyP95:        DefaultDetectMaxLatencyP95,
-		DetectRecoverLatencyP95:    DefaultDetectRecoverLatencyP95,
-		DetectMaxErrorRatio:        DefaultDetectMaxErrorRatio,
-		DetectRecoverErrorRatio:    DefaultDetectRecoverErrorRatio,
-		DetectMinRequests:          DefaultDetectMinRequests,
-		DetectConsecutiveBreaches:  DefaultDetectConsecutiveBreaches,
-		DetectConsecutiveRecover:   DefaultDetectConsecutiveRecover,
-		DetectMaxObservationGap:    DefaultDetectMaxObservationGap,
-		IncidentPersistenceEnabled: DefaultIncidentPersistenceEnabled,
-		DBHost:                     DefaultDBHost,
-		DBPort:                     DefaultDBPort,
-		DBName:                     DefaultDBName,
-		DBSSLMode:                  DefaultDBSSLMode,
-		DBMaxConns:                 DefaultDBMaxConns,
-		DBConnectTimeout:           DefaultDBConnectTimeout,
-		DBQueryTimeout:             DefaultDBQueryTimeout,
-		MonitorMaxPendingBatch:     DefaultMonitorMaxPendingBatch,
+		ListenAddr:                  DefaultListenAddr,
+		LogLevel:                    DefaultLogLevel,
+		ShutdownTimeout:             DefaultShutdownTimeout,
+		PrometheusBaseURL:           DefaultPrometheusBaseURL,
+		PrometheusTimeout:           DefaultPrometheusTimeout,
+		MonitorEnabled:              DefaultMonitorEnabled,
+		MonitorInterval:             DefaultMonitorInterval,
+		TelemetryWindow:             DefaultTelemetryWindow,
+		TelemetryMaxSampleAge:       DefaultTelemetryMaxSampleAge,
+		TelemetryCollectionTimeout:  DefaultTelemetryCollectionTimeout,
+		DetectMaxLatencyP95:         DefaultDetectMaxLatencyP95,
+		DetectRecoverLatencyP95:     DefaultDetectRecoverLatencyP95,
+		DetectMaxErrorRatio:         DefaultDetectMaxErrorRatio,
+		DetectRecoverErrorRatio:     DefaultDetectRecoverErrorRatio,
+		DetectMinRequests:           DefaultDetectMinRequests,
+		DetectConsecutiveBreaches:   DefaultDetectConsecutiveBreaches,
+		DetectConsecutiveRecover:    DefaultDetectConsecutiveRecover,
+		DetectMaxObservationGap:     DefaultDetectMaxObservationGap,
+		IncidentPersistenceEnabled:  DefaultIncidentPersistenceEnabled,
+		DBHost:                      DefaultDBHost,
+		DBPort:                      DefaultDBPort,
+		DBName:                      DefaultDBName,
+		DBSSLMode:                   DefaultDBSSLMode,
+		DBMaxConns:                  DefaultDBMaxConns,
+		DBConnectTimeout:            DefaultDBConnectTimeout,
+		DBQueryTimeout:              DefaultDBQueryTimeout,
+		MonitorMaxPendingBatch:      DefaultMonitorMaxPendingBatch,
+		InvestigatorEnabled:         DefaultInvestigatorEnabled,
+		InvestigatorBaseURL:         DefaultInvestigatorBaseURL,
+		InvestigatorTimeout:         DefaultInvestigatorTimeout,
+		InvestigatorLeaseDuration:   DefaultInvestigatorLeaseDuration,
+		InvestigatorProviderName:    DefaultInvestigatorProviderName,
+		InvestigatorPromptVersion:   DefaultInvestigatorPromptVersion,
+		InvestigatorMaxModelAttempt: DefaultInvestigatorMaxModelAttempt,
+		InvestigatorMaxValRetries:   DefaultInvestigatorMaxValRetries,
+		InvestigatorMaxOutputTokens: DefaultInvestigatorMaxOutputTokens,
+		InvestigatorTemperature:     DefaultInvestigatorTemperature,
+		InvestigatorMaxSamples:      DefaultInvestigatorMaxSamples,
 	}
 
 	if val, ok := lookup("CHAOSPILOT_LISTEN_ADDR"); ok {
@@ -276,6 +310,55 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 		if cfg.DBPassword == "" {
 			return Config{}, fmt.Errorf("CHAOSPILOT_DB_APP_PASSWORD must be set when persistence is enabled")
+		}
+	}
+
+	if val, ok := lookup("CHAOSPILOT_INVESTIGATOR_ENABLED"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(val))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_INVESTIGATOR_ENABLED %q: %w", val, err)
+		}
+		cfg.InvestigatorEnabled = b
+	}
+	if val, ok := lookup("CHAOSPILOT_INVESTIGATOR_BASE_URL"); ok {
+		trimmed := strings.TrimSpace(val)
+		u, err := url.Parse(trimmed)
+		if trimmed == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_INVESTIGATOR_BASE_URL %q: must be a valid http/https base URL without credentials, query, or fragment", val)
+		}
+		cfg.InvestigatorBaseURL = strings.TrimRight(u.String(), "/")
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_INVESTIGATOR_TIMEOUT", &cfg.InvestigatorTimeout); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_INVESTIGATOR_LEASE_DURATION", &cfg.InvestigatorLeaseDuration); err != nil {
+		return Config{}, err
+	}
+	if val, ok := lookup("CHAOSPILOT_INVESTIGATOR_PROVIDER_NAME"); ok {
+		cfg.InvestigatorProviderName = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_INVESTIGATOR_MODEL"); ok {
+		cfg.InvestigatorModel = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_INVESTIGATOR_PROMPT_VERSION"); ok {
+		cfg.InvestigatorPromptVersion = strings.TrimSpace(val)
+	}
+
+	if cfg.InvestigatorEnabled {
+		if !cfg.IncidentPersistenceEnabled {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_ENABLED requires CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED=true")
+		}
+		if cfg.InvestigatorModel == "" {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_MODEL must be set when CHAOSPILOT_INVESTIGATOR_ENABLED=true")
+		}
+		if cfg.InvestigatorProviderName == "" {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_PROVIDER_NAME must not be empty when investigator is enabled")
+		}
+		if cfg.InvestigatorPromptVersion == "" {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_PROMPT_VERSION must not be empty when investigator is enabled")
+		}
+		if cfg.InvestigatorLeaseDuration <= cfg.InvestigatorTimeout {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_LEASE_DURATION (%s) must be strictly greater than CHAOSPILOT_INVESTIGATOR_TIMEOUT (%s)", cfg.InvestigatorLeaseDuration, cfg.InvestigatorTimeout)
 		}
 	}
 

@@ -404,6 +404,19 @@ class InvestigationExecutionRequest(StrictModel):
     mode: Literal["investigate"] = "investigate"
 
 
+class FrozenInvestigationExecutionRequest(StrictModel):
+    schema_version: Literal["1.0"] = SCHEMA_VERSION_V1
+    incident_id: str = Field(pattern=INCIDENT_ID_RE.pattern)
+    opening_event_id: str = Field(pattern=ANOMALY_EVENT_ID_RE.pattern)
+    snapshot_id: str = Field(pattern=SNAPSHOT_ID_RE.pattern)
+    evidence_content_digest: str = Field(pattern=DIGEST_RE.pattern)
+    frozen_context_json: str = Field(min_length=2, max_length=262144)
+    prompt_version: str = Field(min_length=1, max_length=64)
+    provider_name: str = Field(min_length=1, max_length=64)
+    configured_model: str = Field(min_length=1, max_length=128)
+    mode: Literal["execute_frozen"] = "execute_frozen"
+
+
 class InvestigationAttempts(StrictModel):
     evidence_fetches: int = Field(ge=0)
     model_attempts: int = Field(ge=0)

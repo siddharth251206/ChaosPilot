@@ -15,8 +15,14 @@ from typing import Any, Literal, TypedDict
 
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
+from pydantic import ValidationError
 
-from investigator.context_builder import InvestigationContext, build_investigation_context
+from investigator.context_builder import (
+    InvestigationContext,
+    InvestigationContextPayload,
+    build_investigation_context,
+    compute_digest_from_canonical_json,
+)
 from investigator.evidence_client import (
     EvidenceBadRequestError,
     EvidenceClient,
@@ -27,6 +33,7 @@ from investigator.evidence_client import (
 from investigator.models import (
     EvidenceSnapshot,
     FailureReason,
+    FrozenInvestigationExecutionRequest,
     InvestigationAttempts,
     InvestigationResult,
     InvestigationTelemetry,
@@ -44,7 +51,11 @@ from investigator.provider import (
     ProviderTruncatedError,
     UsageReport,
 )
-from investigator.validator import ProposalValidationError, validate_rca_proposal
+from investigator.validator import (
+    ProposalValidationError,
+    validate_rca_proposal,
+    validate_rca_proposal_against_context,
+)
 
 
 @dataclass(frozen=True)
@@ -172,6 +183,7 @@ class InvestigationWorkflow:
         self._provider = model_provider
         self._limits = limits if limits is not None else GraphLimits()
         self._graph = self._build_graph()
+        self._frozen_graph = self._build_frozen_graph()
 
     @property
     def limits(self) -> GraphLimits:
@@ -197,6 +209,33 @@ class InvestigationWorkflow:
             {"prepare": "prepare_context", "fail": "finalize_failure"},
         )
         builder.add_edge("prepare_context", "assess_evidence")
+        builder.add_conditional_edges(
+            "assess_evidence",
+            self._route_after_assess,
+            {"generate": "generate_proposal", "fail": "finalize_failure"},
+        )
+        builder.add_conditional_edges(
+            "generate_proposal",
+            self._route_after_generate,
+            {"validate": "validate_proposal", "fail": "finalize_failure"},
+        )
+        builder.add_conditional_edges(
+            "validate_proposal",
+            self._route_after_validate,
+            {"done": END, "retry": "generate_proposal", "fail": "finalize_failure"},
+        )
+        builder.add_edge("finalize_failure", END)
+        return builder.compile()
+
+    def _build_frozen_graph(self) -> Any:
+        """Compiled graph entering directly at assess_evidence so fetch_evidence is unreachable."""
+        builder: StateGraph[InvestigationState] = StateGraph(InvestigationState)
+        builder.add_node("assess_evidence", self._node_assess_evidence)
+        builder.add_node("generate_proposal", self._node_generate_proposal)
+        builder.add_node("validate_proposal", self._node_validate_proposal)
+        builder.add_node("finalize_failure", self._node_finalize_failure)
+
+        builder.add_edge(START, "assess_evidence")
         builder.add_conditional_edges(
             "assess_evidence",
             self._route_after_assess,
@@ -443,11 +482,18 @@ class InvestigationWorkflow:
             return self._record_validation_error("malformed_output", f"invalid JSON from model: {exc}", state)
 
         try:
-            proposal = validate_rca_proposal(
-                parsed,
-                state["snapshot"],
-                state["context"].evidence_content_digest,
-            )
+            if "snapshot" in state and state["snapshot"] is not None:
+                proposal = validate_rca_proposal(
+                    parsed,
+                    state["snapshot"],
+                    state["context"].evidence_content_digest,
+                )
+            else:
+                proposal = validate_rca_proposal_against_context(
+                    parsed,
+                    state["context"].context,
+                    state["context"].evidence_content_digest,
+                )
         except ProposalValidationError as exc:
             return self._record_validation_error("validation_failed", str(exc), state)
 
@@ -633,6 +679,212 @@ class InvestigationWorkflow:
             evidence_content_digest=ctx.evidence_content_digest if ctx is not None else None,
             coverage_status=ctx.context.coverage_status if ctx is not None else None,
             data_sufficiency=ctx.context.data_sufficiency if ctx is not None else None,
+            attempts=attempts,
+            proposal=final_state.get("proposal") if status == "completed" else None,
+            uncertainty_notes=list(final_state.get("uncertainty_notes", [])),
+            telemetry=telemetry,
+        )
+
+    async def run_from_frozen_context(
+        self,
+        req: FrozenInvestigationExecutionRequest,
+        *,
+        expected_provider_name: str | None = None,
+    ) -> InvestigationResult:
+        """Execute bounded RCA strictly over pre-prepared canonical frozen context bytes.
+
+        NEVER calls evidence_client.fetch_evidence; evidence_fetches is always 0.
+        """
+        started = time.monotonic()
+
+        def _pre_model_error(reason: FailureReason, detail: str) -> InvestigationResult:
+            return InvestigationResult(
+                incident_id=req.incident_id,
+                opening_event_id=req.opening_event_id,
+                status="failed",
+                failure_reason=reason,
+                error_detail=_truncate_utf8(detail, 512),
+                snapshot_id=req.snapshot_id,
+                evidence_content_digest=req.evidence_content_digest,
+                attempts=InvestigationAttempts(
+                    evidence_fetches=0,
+                    model_attempts=0,
+                    validation_retries=0,
+                    model_requests_initiated=0,
+                    model_responses_completed=0,
+                ),
+                uncertainty_notes=[],
+                telemetry=InvestigationTelemetry(
+                    prompt_version=PROMPT_VERSION,
+                    provider_name=expected_provider_name,
+                    configured_model=self._configured_model_name(),
+                    duration_ms=round((time.monotonic() - started) * 1000.0, 3),
+                    provider_outcome="not_run",
+                    validation_outcome="pre_model_rejected",
+                ),
+            )
+
+        raw_bytes = req.frozen_context_json.encode("utf-8")
+        if len(raw_bytes) > self._limits.max_input_bytes:
+            return _pre_model_error(
+                "evidence_bad_request",
+                f"frozen_context_json exceeded max_input_bytes ({self._limits.max_input_bytes})",
+            )
+
+        actual_digest = compute_digest_from_canonical_json(req.frozen_context_json)
+        if actual_digest != req.evidence_content_digest:
+            return _pre_model_error(
+                "evidence_validation_failed",
+                "frozen_context_json SHA-256 digest does not match evidence_content_digest",
+            )
+
+        try:
+            parsed = json.loads(
+                req.frozen_context_json,
+                parse_constant=lambda c: (_ for _ in ()).throw(ValueError(f"non-finite constant {c!r}")),
+            )
+            if not isinstance(parsed, dict):
+                return _pre_model_error("evidence_validation_failed", "frozen context must be a JSON object")
+            payload = InvestigationContextPayload.model_validate(parsed)
+        except (ValueError, json.JSONDecodeError, ValidationError) as exc:
+            return _pre_model_error("evidence_validation_failed", f"invalid frozen context payload: {exc}")
+
+        if payload.incident_id != req.incident_id:
+            return _pre_model_error("evidence_validation_failed", "frozen context incident_id mismatch")
+        if payload.opening_event_id != req.opening_event_id:
+            return _pre_model_error("evidence_validation_failed", "frozen context opening_event_id mismatch")
+        if payload.snapshot_id != req.snapshot_id:
+            return _pre_model_error("evidence_validation_failed", "frozen context snapshot_id mismatch")
+
+        if req.prompt_version != PROMPT_VERSION:
+            return _pre_model_error(
+                "evidence_bad_request",
+                f"prompt_version mismatch (requested={req.prompt_version}, active={PROMPT_VERSION})",
+            )
+        active_model = self._configured_model_name()
+        if active_model is not None and req.configured_model != active_model:
+            return _pre_model_error(
+                "evidence_bad_request",
+                f"configured_model mismatch (requested={req.configured_model}, active={active_model})",
+            )
+        if expected_provider_name is not None and req.provider_name != expected_provider_name:
+            return _pre_model_error(
+                "evidence_bad_request",
+                f"provider_name mismatch (requested={req.provider_name}, active={expected_provider_name})",
+            )
+
+        ctx = InvestigationContext(
+            evidence_content_digest=actual_digest,
+            frozen_context_json=req.frozen_context_json,
+            context=payload,
+        )
+
+        tracker = _RunTracker()
+        token = _active_tracker.set(tracker)
+        initial: InvestigationState = {
+            "incident_id": req.incident_id,
+            "opening_event_id": req.opening_event_id,
+            "context": ctx,
+            "context_json": req.frozen_context_json,
+            "evidence_fetches": 0,
+            "model_attempts": 0,
+            "validation_retries": 0,
+            "uncertainty_notes": [],
+            "provider_outcome": "not_run",
+            "validation_outcome": "not_run",
+        }
+
+        def _duration_ms() -> float:
+            return round((time.monotonic() - started) * 1000.0, 3)
+
+        def _interrupted_result(reason: FailureReason, detail: str, outcome: str) -> InvestigationResult:
+            return InvestigationResult(
+                incident_id=req.incident_id,
+                opening_event_id=req.opening_event_id,
+                status="failed",
+                failure_reason=reason,
+                error_detail=detail,
+                snapshot_id=req.snapshot_id,
+                evidence_content_digest=actual_digest,
+                coverage_status=payload.coverage_status,
+                data_sufficiency=payload.data_sufficiency,
+                attempts=InvestigationAttempts(
+                    evidence_fetches=0,
+                    model_attempts=tracker.model_requests_initiated,
+                    validation_retries=tracker.validation_retries,
+                    model_requests_initiated=tracker.model_requests_initiated,
+                    model_responses_completed=tracker.model_responses_completed,
+                ),
+                uncertainty_notes=[],
+                telemetry=InvestigationTelemetry(
+                    prompt_version=PROMPT_VERSION,
+                    provider_name=tracker.provider_name or expected_provider_name,
+                    configured_model=active_model,
+                    model_version=tracker.model_version,
+                    finish_reason=tracker.finish_reason,
+                    duration_ms=_duration_ms(),
+                    provider_outcome=outcome,
+                    validation_outcome=tracker.validation_outcome,
+                    usage=_usage_to_model(tracker.usage),
+                ),
+            )
+
+        try:
+            final_state: InvestigationState = await asyncio.wait_for(
+                self._frozen_graph.ainvoke(
+                    initial,
+                    config={"recursion_limit": self._limits.recursion_limit},
+                ),
+                timeout=self._limits.overall_timeout_seconds,
+            )
+        except TimeoutError:
+            return _interrupted_result(
+                "timeout",
+                f"frozen investigation exceeded overall deadline ({self._limits.overall_timeout_seconds}s)",
+                "timeout",
+            )
+        except asyncio.CancelledError:
+            return _interrupted_result("canceled", "frozen investigation canceled by caller", "canceled")
+        except GraphRecursionError:
+            return _interrupted_result(
+                "budget_exhausted",
+                f"langgraph recursion limit ({self._limits.recursion_limit}) exceeded",
+                "budget_exhausted",
+            )
+        finally:
+            _active_tracker.reset(token)
+
+        attempts = InvestigationAttempts(
+            evidence_fetches=0,
+            model_attempts=final_state.get("model_attempts", 0),
+            validation_retries=final_state.get("validation_retries", 0),
+            model_requests_initiated=tracker.model_requests_initiated,
+            model_responses_completed=tracker.model_responses_completed,
+        )
+        status = final_state.get("status", "failed")
+        telemetry = InvestigationTelemetry(
+            prompt_version=PROMPT_VERSION,
+            provider_name=final_state.get("provider_name") or expected_provider_name,
+            configured_model=active_model,
+            model_version=final_state.get("model_version"),
+            finish_reason=final_state.get("finish_reason"),
+            duration_ms=_duration_ms(),
+            provider_outcome=final_state.get("provider_outcome", "not_run"),
+            validation_outcome=final_state.get("validation_outcome", "not_run"),
+            usage=_usage_to_model(final_state.get("usage")),
+        )
+        return InvestigationResult(
+            incident_id=req.incident_id,
+            opening_event_id=req.opening_event_id,
+            status=status,
+            failure_reason=(
+                None if status == "completed" else (final_state.get("failure_reason") or "validation_failed")
+            ),
+            error_detail=None if status == "completed" else final_state.get("error_detail"),
+            snapshot_id=req.snapshot_id,
+            evidence_content_digest=actual_digest,
+            coverage_status=payload.coverage_status,
+            data_sufficiency=payload.data_sufficiency,
             attempts=attempts,
             proposal=final_state.get("proposal") if status == "completed" else None,
             uncertainty_notes=list(final_state.get("uncertainty_notes", [])),

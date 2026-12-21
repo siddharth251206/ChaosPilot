@@ -14,6 +14,7 @@ This directory holds explicit, versioned JSON Schema (Draft 2020-12) payloads de
 | [investigation-execution-request.v1.schema.json](investigation-execution-request.v1.schema.json) | Execution request contract for `POST /api/v1/investigations` (`mode: "investigate"`). | `agents/investigator/models.py`, `agents/investigator/app.py` |
 | [investigation-result.v1.schema.json](investigation-result.v1.schema.json) | Explicit LangGraph investigation outcome (`completed` / `insufficient_evidence` / `failed`, closed `failure_reason` enum, `attempts`, `proposal` iff `completed`). | `agents/investigator/models.py`, `agents/investigator/graph.py` |
 | [investigation-record.v1.schema.json](investigation-record.v1.schema.json) | Durable Go/PostgreSQL investigation revision record (`logical_scope_key` vs `investigation_id`, frozen evidence digest, honest nullable telemetry, proposal strictly separate from `recovery_actions`). | `services/api/internal/investigation`, `services/api/internal/storage/postgres` |
+| [investigation-execute-frozen-request.v1.schema.json](investigation-execute-frozen-request.v1.schema.json) | Two-stage frozen-context execution request (`mode: "execute_frozen"`) carrying exact canonical UTF-8 `frozen_context_json` so Python never re-fetches mutable evidence after digest calculation. | `agents/investigator/app.py`, `services/api/internal/investigatorclient` |
 
 ## Contract Boundaries & Versioning
 
@@ -88,9 +89,9 @@ Standardized error payload: `{"error":"<code_slug>","message":"<sanitized_messag
 - `recommended_action` uses a closed action/target enum with zero shell commands, executable arguments, credentials, or URLs.
 - Structurally valid citations verify existence, `query_id`, status, and numeric consistency against actual snapshot observations; they do **not** prove semantic root-cause correctness.
 
-## Durable Investigation Records & Cross-Language Digest Rules (Phase 8.5.1, `ADR-030`)
+## Durable Investigation Records & Cross-Language Digest Rules (Phases 8.5.1–8.5.2, `ADR-030`, `ADR-031`)
 
-- **Pre-execution preparation vs. paid model execution:** Phase 8.5.2 will pass the exact **frozen** prepared evidence context (hashed by `evidence_content_digest`) to execution rather than letting Python re-fetch mutable evidence after the digest is computed.
-- **Canonical digest compatibility:** Python's `context_builder._compute_content_digest` computes `sha256:` over UTF-8 compact sorted JSON (`sort_keys=True`, `separators=(",",":")`, `ensure_ascii=False`, `exclude_none=True`). Any Go cross-check verifier must match that exact canonicalization.
+- **Pre-execution preparation vs. paid model execution:** Python's `/prepare` returns exact UTF-8 canonical `frozen_context_json`; Go verifies `evidence_content_digest` verbatim over those raw bytes (`investigation.VerifyFrozenContextDigest`) and sends those exact bytes to Python's `/api/v1/investigations/execute-frozen` so Python never re-fetches mutable evidence (`evidence_fetches=0`).
+- **Cross-language canonical digest fixture:** [fixtures/canonical-context-v1.json](fixtures/canonical-context-v1.json) exercises floats (`1.351923076923077`, `0.0009499999999999999`, `0.0`), nested sorted keys, and non-ASCII UTF-8 characters (`→`, `µs`); verified identically in both Python (`pytest`) and Go (`go test`).
 - **Logical scope key vs. execution attempt:** `logical_scope_key` (`lsk-<64 hex>`) identifies `(schema_version, incident_id, opening_event_id, evidence_content_digest, prompt_version, provider_name, configured_model, execution_config_digest)`; `investigation_id` (`inv-<32 hex>`) identifies one individual execution attempt/revision.
 - **Not exactly-once LLM execution:** A Go-to-Python timeout or expired lease marks the record `UNCERTAIN` — it does **not** prove the remote model was never invoked.

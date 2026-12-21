@@ -28,9 +28,11 @@ type Options struct {
 	ServiceName      string
 	Version          string
 	ShutdownTimeout  time.Duration
+	TriggerTimeout   time.Duration
 	Logger           *slog.Logger
 	IncidentReader   IncidentReader
 	EvidenceProvider EvidenceProvider
+	InvestigationSvc InvestigationService
 }
 
 // Server wraps the HTTP server, routing, middleware, and readiness lifecycle.
@@ -39,8 +41,10 @@ type Server struct {
 	version          string
 	logger           *slog.Logger
 	shutdownTimeout  time.Duration
+	triggerTimeout   time.Duration
 	incidentReader   IncidentReader
 	evidenceProvider EvidenceProvider
+	investigationSvc InvestigationService
 	ready            atomic.Bool
 	handler          http.Handler
 	httpServer       *http.Server
@@ -74,8 +78,10 @@ func New(opts Options) (*Server, error) {
 		version:          version,
 		logger:           opts.Logger,
 		shutdownTimeout:  shutdownTimeout,
+		triggerTimeout:   opts.TriggerTimeout,
 		incidentReader:   opts.IncidentReader,
 		evidenceProvider: opts.EvidenceProvider,
+		investigationSvc: opts.InvestigationSvc,
 	}
 
 	mux := http.NewServeMux()
@@ -86,6 +92,8 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/anomalies", s.allowGETOrHEAD(s.handleListIncidentAnomalies))
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/events", s.allowGETOrHEAD(s.handleListIncidentEvents))
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/evidence", s.allowGETOrHEAD(s.handleGetIncidentEvidence))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/investigations", s.handleInvestigationsCollection)
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/investigations/{investigation_id}", s.allowGETOrHEAD(s.handleGetInvestigation))
 	mux.HandleFunc("/{$}", s.allowGETOrHEAD(s.handleInfo))
 	mux.HandleFunc("/", s.handleNotFound)
 

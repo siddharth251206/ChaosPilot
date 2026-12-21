@@ -34,6 +34,8 @@ type CreateInvestigationRequest struct {
 }
 
 // ClaimInvestigationRequest transitions a QUEUED investigation into RUNNING with a fencing token.
+// StartedAt is retained for struct compatibility; PostgreSQL clock_timestamp() is always used
+// authoritatively for started_at and lease_expires_at so caller clock skew cannot extend leases.
 type ClaimInvestigationRequest struct {
 	InvestigationID string
 	ExpectedVersion int
@@ -41,8 +43,9 @@ type ClaimInvestigationRequest struct {
 	LeaseDuration   time.Duration
 }
 
-// FinalizeInvestigationRequest records the terminal result of a RUNNING investigation.
-// Requires both ExpectedVersion and exact OwnerToken fencing to reject stale owners.
+// FinalizeInvestigationRequest records the terminal outcome of a RUNNING investigation.
+// Requires ExpectedVersion, exact OwnerToken, and an unexpired lease against PostgreSQL clock_timestamp().
+// CompletedAt is retained for struct compatibility; PostgreSQL clock_timestamp() is authoritative.
 type FinalizeInvestigationRequest struct {
 	InvestigationID string
 	ExpectedVersion int
@@ -162,27 +165,8 @@ func (r *Repository) CreateInvestigation(ctx context.Context, req CreateInvestig
 		return investigation.Record{}, false, classifyError("check active investigation", err)
 	}
 
-	// Check idempotent COMPLETED replay on the exact logical scope key unless operator explicitly requested a fresh revision.
-	if !req.AuthorizeNewRevision {
-		var existingID string
-		err = tx.QueryRow(opCtx, `
-			SELECT investigation_id FROM incident_investigations
-			 WHERE logical_scope_key = $1 AND status = 'COMPLETED'
-			 ORDER BY revision DESC
-			 LIMIT 1
-		`, scopeKey).Scan(&existingID)
-		if err == nil {
-			rec, loadErr := loadInvestigationTx(opCtx, tx, existingID)
-			if loadErr != nil {
-				return investigation.Record{}, false, loadErr
-			}
-			return rec, true, nil
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return investigation.Record{}, false, classifyError("lookup completed scope replay", err)
-		}
-	}
-
-	// Inspect latest historical revision for lineage & authorization checks.
+	// Inspect latest historical revision for lineage & authorization checks first so an older
+	// COMPLETED revision never masks a newer FAILED/TIMED_OUT/UNCERTAIN attempt.
 	var (
 		prevID        *string
 		prevStatusStr *string
@@ -203,6 +187,26 @@ func (r *Repository) CreateInvestigation(ctx context.Context, req CreateInvestig
 		prevStatus := investigation.Status(*prevStatusStr)
 		if prevStatus.RequiresAuthorizationForRerun() && !req.AuthorizeNewRevision {
 			return investigation.Record{}, false, fmt.Errorf("%w: previous status=%s", investigation.ErrAuthorizationRequired, prevStatus)
+		}
+	}
+
+	// Check idempotent COMPLETED replay on the exact logical scope key unless operator explicitly requested a fresh revision.
+	if !req.AuthorizeNewRevision {
+		var existingID string
+		err = tx.QueryRow(opCtx, `
+			SELECT investigation_id FROM incident_investigations
+			 WHERE logical_scope_key = $1 AND status = 'COMPLETED'
+			 ORDER BY revision DESC
+			 LIMIT 1
+		`, scopeKey).Scan(&existingID)
+		if err == nil {
+			rec, loadErr := loadInvestigationTx(opCtx, tx, existingID)
+			if loadErr != nil {
+				return investigation.Record{}, false, loadErr
+			}
+			return rec, true, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return investigation.Record{}, false, classifyError("lookup completed scope replay", err)
 		}
 	}
 	if err := tx.QueryRow(opCtx, `
@@ -280,16 +284,16 @@ func (r *Repository) CreateInvestigation(ctx context.Context, req CreateInvestig
 	return rec, false, nil
 }
 
-// ClaimInvestigation atomically transitions QUEUED -> RUNNING with a cryptographically random owner token and lease.
+// ClaimInvestigation atomically transitions QUEUED -> RUNNING with a cryptographically random owner token
+// and a lease computed from PostgreSQL's trusted clock_timestamp().
 func (r *Repository) ClaimInvestigation(ctx context.Context, req ClaimInvestigationRequest) (investigation.Record, error) {
 	if req.ExpectedVersion < 1 || req.LeaseDuration <= 0 {
 		return investigation.Record{}, fmt.Errorf("%w: expected_version >= 1 and positive lease_duration required", ErrInvalidInput)
 	}
-	startedAt := req.StartedAt.UTC()
-	if startedAt.IsZero() {
-		startedAt = time.Now().UTC()
+	leaseMicros := req.LeaseDuration.Microseconds()
+	if leaseMicros < 1 {
+		leaseMicros = 1
 	}
-	leaseExp := startedAt.Add(req.LeaseDuration)
 	ownerToken, err := investigation.GenerateOwnerToken()
 	if err != nil {
 		return investigation.Record{}, err
@@ -314,6 +318,16 @@ func (r *Repository) ClaimInvestigation(ctx context.Context, req ClaimInvestigat
 	if err := investigation.ValidateTransition(cur.Status, investigation.StatusRunning); err != nil {
 		return investigation.Record{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
+
+	var startedAt, leaseExp time.Time
+	if err := tx.QueryRow(opCtx, `
+		SELECT GREATEST($1::timestamptz, clock_timestamp()) AS started_at,
+		       GREATEST($1::timestamptz, clock_timestamp()) + ($2::bigint * interval '1 microsecond') AS lease_expires_at
+	`, cur.RequestedAt, leaseMicros).Scan(&startedAt, &leaseExp); err != nil {
+		return investigation.Record{}, classifyError("compute db lease timestamps", err)
+	}
+	startedAt = startedAt.UTC()
+	leaseExp = leaseExp.UTC()
 
 	cur.Status = investigation.StatusRunning
 	cur.OwnerToken = ownerToken
@@ -345,14 +359,11 @@ func (r *Repository) ClaimInvestigation(ctx context.Context, req ClaimInvestigat
 }
 
 // FinalizeInvestigation records the terminal outcome of a RUNNING investigation.
-// Fails closed on stale version OR stale owner_token (fencing check).
+// Fails closed on stale version, stale owner_token, OR lease expiry against PostgreSQL clock_timestamp()
+// (ignoring caller-supplied CompletedAt so backdated clocks can never finalize expired leases).
 func (r *Repository) FinalizeInvestigation(ctx context.Context, req FinalizeInvestigationRequest) (investigation.Record, error) {
 	if req.ExpectedVersion < 1 || req.OwnerToken == "" {
 		return investigation.Record{}, fmt.Errorf("%w: expected_version and owner_token required", ErrInvalidInput)
-	}
-	completedAt := req.CompletedAt.UTC()
-	if completedAt.IsZero() {
-		completedAt = time.Now().UTC()
 	}
 
 	opCtx, cancel := context.WithTimeout(ctx, r.db.queryTimeout)
@@ -377,10 +388,20 @@ func (r *Repository) FinalizeInvestigation(ctx context.Context, req FinalizeInve
 	if cur.Version != req.ExpectedVersion {
 		return investigation.Record{}, fmt.Errorf("%w: expected %d, actual %d", ErrStaleVersion, req.ExpectedVersion, cur.Version)
 	}
-	// Reject expired leases even if ReconcileExpiredLeases has not yet swept the row.
-	if cur.LeaseExpiresAt != nil && !completedAt.Before(*cur.LeaseExpiresAt) {
-		return investigation.Record{}, fmt.Errorf("%w: investigation %s lease expired at %s",
-			investigation.ErrLeaseExpired, cur.InvestigationID, cur.LeaseExpiresAt.UTC().Format(time.RFC3339Nano))
+	var dbNow time.Time
+	if err := tx.QueryRow(opCtx, `SELECT clock_timestamp()`).Scan(&dbNow); err != nil {
+		return investigation.Record{}, classifyError("read db clock_timestamp", err)
+	}
+	dbNow = dbNow.UTC()
+	// Reject expired leases using trusted PostgreSQL time even before ReconcileExpiredLeases sweeps the row.
+	if cur.LeaseExpiresAt != nil && !dbNow.Before(*cur.LeaseExpiresAt) {
+		return investigation.Record{}, fmt.Errorf("%w: investigation %s lease expired at %s (db_now=%s)",
+			investigation.ErrLeaseExpired, cur.InvestigationID,
+			cur.LeaseExpiresAt.UTC().Format(time.RFC3339Nano), dbNow.Format(time.RFC3339Nano))
+	}
+	completedAt := dbNow
+	if cur.StartedAt != nil && completedAt.Before(*cur.StartedAt) {
+		completedAt = cur.StartedAt.UTC()
 	}
 	if err := investigation.ValidateTransition(cur.Status, req.Status); err != nil {
 		return investigation.Record{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
@@ -455,7 +476,7 @@ func (r *Repository) FinalizeInvestigation(ctx context.Context, req FinalizeInve
 		       completed_at = $18,
 		       updated_at = $19,
 		       version = $20
-		 WHERE investigation_id = $21 AND version = $22 AND owner_token = $23 AND lease_expires_at > $18
+		 WHERE investigation_id = $21 AND version = $22 AND owner_token = $23 AND lease_expires_at > clock_timestamp()
 	`, string(cur.Status), modelVer, finReason,
 		cur.Telemetry.EvidenceFetches, cur.Telemetry.ModelRequestsInitiated, cur.Telemetry.ModelResponsesCompleted,
 		cur.Telemetry.ValidationRetries, cur.Telemetry.PromptTokens, cur.Telemetry.OutputTokens,
@@ -481,15 +502,11 @@ func (r *Repository) FinalizeInvestigation(ctx context.Context, req FinalizeInve
 }
 
 // ReconcileExpiredLeases moves expired RUNNING investigations to UNCERTAIN (NEVER back to QUEUED)
-// because a remote paid LLM call may already have executed before the crash or timeout.
+// using PostgreSQL clock_timestamp() authoritatively (caller-supplied now is ignored).
 // Unknown attempt counts remain NULL rather than being fabricated as zero.
-func (r *Repository) ReconcileExpiredLeases(ctx context.Context, now time.Time, limit int) ([]investigation.Record, error) {
+func (r *Repository) ReconcileExpiredLeases(ctx context.Context, _ time.Time, limit int) ([]investigation.Record, error) {
 	if limit < 1 || limit > MaxPageLimit {
 		return nil, fmt.Errorf("%w: reconcile limit must be 1..%d", ErrInvalidInput, MaxPageLimit)
-	}
-	nowUTC := now.UTC()
-	if nowUTC.IsZero() {
-		nowUTC = time.Now().UTC()
 	}
 
 	opCtx, cancel := context.WithTimeout(ctx, r.db.queryTimeout)
@@ -501,14 +518,20 @@ func (r *Repository) ReconcileExpiredLeases(ctx context.Context, now time.Time, 
 	}
 	defer func() { _ = tx.Rollback(opCtx) }()
 
+	var dbNow time.Time
+	if err := tx.QueryRow(opCtx, `SELECT clock_timestamp()`).Scan(&dbNow); err != nil {
+		return nil, classifyError("read db clock_timestamp", err)
+	}
+	dbNow = dbNow.UTC()
+
 	rows, err := tx.Query(opCtx, `
 		SELECT investigation_id
 		  FROM incident_investigations
-		 WHERE status = 'RUNNING' AND lease_expires_at <= $1
+		 WHERE status = 'RUNNING' AND lease_expires_at <= clock_timestamp()
 		 ORDER BY lease_expires_at ASC, investigation_id ASC
-		 LIMIT $2
+		 LIMIT $1
 		 FOR UPDATE SKIP LOCKED
-	`, nowUTC, limit)
+	`, limit)
 	if err != nil {
 		return nil, classifyError("query expired investigation leases", err)
 	}
@@ -537,8 +560,8 @@ func (r *Repository) ReconcileExpiredLeases(ctx context.Context, now time.Time, 
 		cur.LeaseExpiresAt = nil
 		cur.FailureReason = "lease_expired"
 		cur.ErrorDetail = "execution lease expired before completion; remote model call outcome is uncertain"
-		cur.CompletedAt = &nowUTC
-		cur.UpdatedAt = nowUTC
+		cur.CompletedAt = &dbNow
+		cur.UpdatedAt = dbNow
 		cur.Version++
 
 		if _, err := tx.Exec(opCtx, `
@@ -556,7 +579,7 @@ func (r *Repository) ReconcileExpiredLeases(ctx context.Context, now time.Time, 
 			return nil, classifyError("reconcile expired investigation", err)
 		}
 
-		if err := appendInvestigationAuditTx(opCtx, tx, "investigation_uncertain", cur, nowUTC); err != nil {
+		if err := appendInvestigationAuditTx(opCtx, tx, "investigation_uncertain", cur, dbNow); err != nil {
 			return nil, err
 		}
 		reconciled = append(reconciled, cur)

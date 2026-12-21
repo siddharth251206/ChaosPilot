@@ -26,6 +26,7 @@ from investigator.evidence_client import (
 from investigator.gemini_provider import GeminiConfig, GeminiProvider
 from investigator.graph import GraphLimits, InvestigationWorkflow
 from investigator.models import (
+    FrozenInvestigationExecutionRequest,
     InvestigationExecutionRequest,
     InvestigationRequest,
     InvestigationResult,
@@ -151,6 +152,46 @@ def create_app(
             status_code=status_code,
             content=result.model_dump(mode="json", exclude_none=True),
             headers={"X-ChaosPilot-Mode": "investigate"},
+        )
+
+    @app.post("/api/v1/investigations/execute-frozen", response_model=InvestigationResult)
+    async def execute_frozen_investigation(req: FrozenInvestigationExecutionRequest) -> JSONResponse:
+        provider = app.state.model_provider
+        if provider is None:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": "investigator_not_configured",
+                    "message": "no model provider is configured; refusing to fabricate an RCA result",
+                },
+            )
+        provider_name = (
+            "gemini" if isinstance(provider, GeminiProvider) else getattr(provider, "provider_name", None)
+        )
+        workflow: InvestigationWorkflow = app.state.workflow
+        result = await workflow.run_from_frozen_context(
+            req,
+            expected_provider_name=provider_name
+            if isinstance(provider_name, str) and provider_name
+            else None,
+        )
+        status_code = 200
+        if result.status == "failed" and result.failure_reason in (
+            "evidence_bad_request",
+            "evidence_validation_failed",
+        ):
+            status_code = 400
+        elif result.status == "failed" and result.failure_reason in (
+            "evidence_unavailable",
+            "timeout",
+            "provider_error",
+            "investigator_not_configured",
+        ):
+            status_code = 503
+        return JSONResponse(
+            status_code=status_code,
+            content=result.model_dump(mode="json", exclude_none=True),
+            headers={"X-ChaosPilot-Mode": "execute_frozen"},
         )
 
     return app

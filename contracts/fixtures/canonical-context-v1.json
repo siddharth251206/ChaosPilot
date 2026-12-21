@@ -1,0 +1,5 @@
+{
+  "description": "Cross-language canonical UTF-8 JSON digest fixture exercising floats, zero, nested sorted keys, and non-ASCII UTF-8 characters. Both Python and Go must verify expected_digest over exact canonical_json UTF-8 bytes without re-serializing floats.",
+  "canonical_json": "{\"float_a\":1.351923076923077,\"float_b\":0.0009499999999999999,\"float_c\":0.0,\"float_d\":2.0695,\"nested\":{\"alpha\":1,\"beta\":\"order-service→payment-service (µs)\"},\"samples\":[{\"quality\":\"valid\",\"raw_value\":\"1.351923076923077\",\"timestamp\":\"2026-12-21T11:03:39.629735974Z\",\"value\":1.351923076923077},{\"quality\":\"valid\",\"raw_value\":\"0\",\"timestamp\":\"2026-12-21T11:03:34.629000000Z\",\"value\":0.0}],\"schema_version\":\"1.0\"}",
+  "expected_digest": "sha256:2259b3ce00492b7c503170bd0b0a2bff6058370294d08995decc1e2bfa559319"
+}

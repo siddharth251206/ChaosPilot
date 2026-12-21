@@ -88,7 +88,6 @@ func TestLivePostgresInvestigationsSuite(t *testing.T) {
 	claimed, err := repo.ClaimInvestigation(ctx, ClaimInvestigationRequest{
 		InvestigationID: firstInv.InvestigationID,
 		ExpectedVersion: firstInv.Version,
-		StartedAt:       t0.Add(13 * time.Second),
 		LeaseDuration:   30 * time.Second,
 	})
 	if err != nil {
@@ -159,28 +158,30 @@ func TestLivePostgresInvestigationsSuite(t *testing.T) {
 	if rev2.Revision != 2 || rev2.PreviousInvestigationID != comp.InvestigationID || rev2.AttemptNumber != 2 {
 		t.Fatalf("unexpected rev2 lineage: %+v", rev2)
 	}
-	// Claim rev2 with short lease and verify FinalizeInvestigation rejects expired lease BEFORE reconciliation runs!
+	// Claim rev2 with short lease and verify FinalizeInvestigation rejects expired lease
+	// using trusted PostgreSQL clock_timestamp() even with a backdated caller CompletedAt!
 	claimed2, err := repo.ClaimInvestigation(ctx, ClaimInvestigationRequest{
 		InvestigationID: rev2.InvestigationID,
 		ExpectedVersion: rev2.Version,
-		StartedAt:       t0.Add(21 * time.Second),
-		LeaseDuration:   5 * time.Second,
+		LeaseDuration:   80 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("claim rev2: %v", err)
 	}
+	time.Sleep(130 * time.Millisecond)
+	backdated := claimed2.StartedAt.Add(1 * time.Millisecond) // strictly before lease_expires_at!
 	if _, err := repo.FinalizeInvestigation(ctx, FinalizeInvestigationRequest{
 		InvestigationID: claimed2.InvestigationID,
 		ExpectedVersion: claimed2.Version,
 		OwnerToken:      claimed2.OwnerToken,
 		Status:          investigation.StatusCompleted,
 		ProposalPayload: json.RawMessage(`{"expired":true}`),
-		CompletedAt:     t0.Add(27 * time.Second), // past lease_expires_at (26s), before sweep!
+		CompletedAt:     backdated,
 	}); !errors.Is(err, investigation.ErrLeaseExpired) {
-		t.Fatalf("expired lease before reconciliation: got %v, want ErrLeaseExpired", err)
+		t.Fatalf("expired DB lease with backdated CompletedAt: got %v, want ErrLeaseExpired", err)
 	}
-	// Now let ReconcileExpiredLeases mark it UNCERTAIN (NOT QUEUED!).
-	reconciled, err := repo.ReconcileExpiredLeases(ctx, t0.Add(30*time.Second), 10)
+	// Now let ReconcileExpiredLeases mark it UNCERTAIN using trusted DB time (NOT QUEUED!).
+	reconciled, err := repo.ReconcileExpiredLeases(ctx, time.Time{}, 10)
 	if err != nil || len(reconciled) != 1 || reconciled[0].Status != investigation.StatusUncertain {
 		t.Fatalf("reconcile: len=%d err=%v status=%v", len(reconciled), err, reconciled)
 	}

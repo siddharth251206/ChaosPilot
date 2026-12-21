@@ -89,12 +89,47 @@ services:
       CHAOSPILOT_DB_APP_USER: "${CHAOSPILOT_DB_APP_USER:-}"
       CHAOSPILOT_DB_APP_PASSWORD: "${CHAOSPILOT_DB_APP_PASSWORD:-}"
       CHAOSPILOT_DB_SSLMODE: "${CHAOSPILOT_DB_SSLMODE:-disable}"
+      # Durable manual investigation orchestration (disabled by default; uses internal Compose DNS).
+      # Investigator inactivity never blocks monitoring or incident management.
+      CHAOSPILOT_INVESTIGATOR_ENABLED: "${CHAOSPILOT_INVESTIGATOR_ENABLED:-false}"
+      CHAOSPILOT_INVESTIGATOR_BASE_URL: "${CHAOSPILOT_INVESTIGATOR_BASE_URL:-http://chaospilot-investigator:8090}"
+      CHAOSPILOT_INVESTIGATOR_PROVIDER_NAME: "${CHAOSPILOT_INVESTIGATOR_PROVIDER_NAME:-gemini}"
+      CHAOSPILOT_INVESTIGATOR_MODEL: "${CHAOSPILOT_INVESTIGATOR_MODEL:-}"
+      CHAOSPILOT_INVESTIGATOR_PROMPT_VERSION: "${CHAOSPILOT_INVESTIGATOR_PROMPT_VERSION:-rca-v1.0}"
+      CHAOSPILOT_INVESTIGATOR_TIMEOUT: "${CHAOSPILOT_INVESTIGATOR_TIMEOUT:-35s}"
+      CHAOSPILOT_INVESTIGATOR_LEASE_DURATION: "${CHAOSPILOT_INVESTIGATOR_LEASE_DURATION:-45s}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
       interval: 5s
       timeout: 2s
       retries: 3
       start_period: 5s
+
+  chaospilot-investigator:
+    profiles: ["investigator"]
+    build:
+      context: ..
+      dockerfile: agents/Dockerfile
+    image: chaospilot/investigator:v1
+    # Internal Compose network only — do NOT publish port 8090 to the host or public interfaces.
+    environment:
+      CHAOSPILOT_GO_API_BASE_URL: "http://chaospilot-api:8080"
+      CHAOSPILOT_LOG_LEVEL: "${CHAOSPILOT_INVESTIGATOR_LOG_LEVEL:-INFO}"
+      CHAOSPILOT_INVESTIGATOR_HTTP_TIMEOUT_S: "${CHAOSPILOT_INVESTIGATOR_HTTP_TIMEOUT_S:-5.0}"
+      CHAOSPILOT_INVESTIGATOR_OP_TIMEOUT_S: "${CHAOSPILOT_INVESTIGATOR_OP_TIMEOUT_S:-12.0}"
+      CHAOSPILOT_INVESTIGATOR_MAX_SAMPLES: "${CHAOSPILOT_INVESTIGATOR_MAX_SAMPLES:-25}"
+      # Gemini remains disabled by default; supply API key & model strictly via untracked deploy/.env or shell env.
+      CHAOSPILOT_GEMINI_ENABLED: "${CHAOSPILOT_GEMINI_ENABLED:-false}"
+      CHAOSPILOT_GEMINI_MODEL: "${CHAOSPILOT_GEMINI_MODEL:-}"
+      CHAOSPILOT_GEMINI_API_KEY: "${CHAOSPILOT_GEMINI_API_KEY:-}"
+      CHAOSPILOT_GEMINI_TIMEOUT_S: "${CHAOSPILOT_GEMINI_TIMEOUT_S:-15.0}"
+      CHAOSPILOT_GEMINI_MAX_OUTPUT_TOKENS: "${CHAOSPILOT_GEMINI_MAX_OUTPUT_TOKENS:-2048}"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
 
   prometheus:
     image: prom/prometheus:v3.17.0

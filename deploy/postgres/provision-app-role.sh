@@ -13,6 +13,7 @@ COMPOSE_FILE="${DEPLOY_DIR}/compose.yaml"
 TARGET_DB=""
 APP_USER="${CHAOSPILOT_DB_APP_USER:-chaospilot_app}"
 AUDIT_ONLY=0
+GRANTS_ONLY=0
 
 usage() {
   cat <<'EOF'
@@ -26,11 +27,12 @@ Options:
   --compose-file PATH   Path to Compose file (default: deploy/compose.yaml)
   --database NAME       Target database name (default: container $POSTGRES_DB)
   --app-user NAME       Application role name (default: $CHAOSPILOT_DB_APP_USER or chaospilot_app)
+  --grants-only         Update least-privilege grants on an EXISTING role without rotating its password
   --audit               Inspect effective privileges without mutating roles or grants
   -h, --help            Show this help message and exit
 
 Environment:
-  CHAOSPILOT_DB_APP_PASSWORD   Required when provisioning/rotating (never printed or passed on argv)
+  CHAOSPILOT_DB_APP_PASSWORD   Required when creating/rotating password (not used with --grants-only or --audit)
 EOF
 }
 
@@ -52,6 +54,10 @@ while [[ $# -gt 0 ]]; do
       [[ "$2" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || { echo "error: invalid role name '$2'" >&2; exit 2; }
       APP_USER="$2"
       shift 2
+      ;;
+    --grants-only)
+      GRANTS_ONLY=1
+      shift
       ;;
     --audit)
       AUDIT_ONLY=1
@@ -109,8 +115,55 @@ SELECT grantee, privilege_type, table_name
 SQL
 }
 
+if [[ "$AUDIT_ONLY" -eq 1 && "$GRANTS_ONLY" -eq 1 ]]; then
+  echo "error: --audit and --grants-only are mutually exclusive" >&2
+  exit 2
+fi
+
 if [[ "$AUDIT_ONLY" -eq 1 ]]; then
   run_audit
+  exit 0
+fi
+
+# Prevent accidentally downgrading/modifying the bootstrap superuser.
+BOOTSTRAP_USER="$(docker compose -f "$COMPOSE_FILE" exec -T postgres sh -eu -c 'printf "%s" "$POSTGRES_USER"')"
+if [[ "$APP_USER" == "$BOOTSTRAP_USER" ]]; then
+  echo "error: --app-user must differ from bootstrap role '$BOOTSTRAP_USER'" >&2
+  exit 2
+fi
+
+if [[ "$GRANTS_ONLY" -eq 1 ]]; then
+  docker compose -f "$COMPOSE_FILE" exec -T \
+    -e "APP_ROLE=$APP_USER" \
+    postgres sh -eu -c '
+      db="${1:-$POSTGRES_DB}"
+      exec psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$db" -v db="$db"
+    ' -- "$TARGET_DB" <<'SQL'
+\getenv app_role APP_ROLE
+
+SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_role')
+    THEN format('ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'app_role')
+    ELSE format('DO $e$ BEGIN RAISE EXCEPTION ''role %% does not exist; omit --grants-only to create it'', %L; END $e$', :'app_role')
+END \gexec
+
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'db') \gexec
+SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db', :'app_role') \gexec
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SELECT format('GRANT USAGE ON SCHEMA public TO %I', :'app_role') \gexec
+
+SELECT format('REVOKE ALL ON TABLE incidents, incident_anomalies, incident_events, schema_migrations FROM PUBLIC, %I', :'app_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON TABLE incidents TO %I', :'app_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON TABLE incident_anomalies TO %I', :'app_role') \gexec
+SELECT CASE WHEN to_regclass('public.incident_investigations') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE incident_investigations FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE incident_investigations TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
+SELECT format('GRANT SELECT, INSERT ON TABLE incident_events TO %I', :'app_role') \gexec
+SELECT format('GRANT USAGE, SELECT ON SEQUENCE incident_anomalies_id_seq TO %I', :'app_role') \gexec
+SQL
+
+  echo "Updated least-privilege grants for existing role '${APP_USER}' (password unchanged)."
   exit 0
 fi
 
@@ -121,13 +174,6 @@ if [[ -z "$APP_PW" ]]; then
 fi
 if [[ ${#APP_PW} -lt 12 ]]; then
   echo "error: CHAOSPILOT_DB_APP_PASSWORD must be at least 12 characters" >&2
-  exit 2
-fi
-
-# Prevent accidentally downgrading/modifying the bootstrap superuser.
-BOOTSTRAP_USER="$(docker compose -f "$COMPOSE_FILE" exec -T postgres sh -eu -c 'printf "%s" "$POSTGRES_USER"')"
-if [[ "$APP_USER" == "$BOOTSTRAP_USER" ]]; then
-  echo "error: --app-user must differ from bootstrap role '$BOOTSTRAP_USER'" >&2
   exit 2
 fi
 

@@ -17,7 +17,7 @@ Phase 8.3 delivers a bounded LangGraph (`langgraph==1.3.5`) investigation workfl
 | `investigator/graph.py` | Compiled `langgraph.graph.StateGraph` (`fetch_evidence → prepare_context → assess_evidence → generate_proposal → validate_proposal → done/retry/finalize_failure`) enforcing `max_evidence_fetches=1`, `max_model_attempts=2`, `max_validation_retries=1`, `overall_timeout_seconds=30.0`, `recursion_limit=12`, and byte caps. |
 | `investigator/prompts.py` | Versioned grounded RCA prompt template (`rca-v1.0`), untrusted-data framing delimiters, and explicit Gemini-compatible `responseJsonSchema` subset. |
 | `investigator/gemini_provider.py` | Opt-in Google Gemini `generateContent` REST adapter over `httpx` (`x-goog-api-key` header, zero hidden retries, explicit refusal/truncation/timeout/usage parsing). |
-| `investigator/app.py` | Minimal FastAPI app exposing `GET`/`HEAD /healthz`, `GET`/`HEAD /readyz`, `POST /api/v1/investigations/prepare`, and `POST /api/v1/investigations` (`503 investigator_not_configured` if disabled/unconfigured). |
+| `investigator/app.py` | Minimal FastAPI app exposing `GET`/`HEAD /healthz`, `GET`/`HEAD /readyz`, `POST /api/v1/investigations/prepare` (emitting canonical `frozen_context_json`), `POST /api/v1/investigations`, and `POST /api/v1/investigations/execute-frozen` (never re-fetches evidence, `evidence_fetches=0`, `503 investigator_not_configured` if disabled/unconfigured). |
 
 ## Pinned Dependencies (`agents/.venv`, untracked)
 

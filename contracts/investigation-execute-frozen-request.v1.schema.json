@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chaospilot.local/contracts/investigation-execute-frozen-request.v1.schema.json",
+  "title": "ChaosPilot Frozen-Context Investigation Execution Request v1.0",
+  "description": "Strict request contract sending a pre-prepared, canonical UTF-8 frozen evidence context from Go to Python so execution never re-fetches mutable evidence after digest calculation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "incident_id",
+    "opening_event_id",
+    "snapshot_id",
+    "evidence_content_digest",
+    "frozen_context_json",
+    "prompt_version",
+    "provider_name",
+    "configured_model",
+    "mode"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$"
+    },
+    "opening_event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^evid-[0-9a-f]{64}$"
+    },
+    "evidence_content_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "frozen_context_json": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 262144,
+      "description": "Exact canonical UTF-8 JSON serialization of InvestigationContextPayload (sort_keys=True, compact separators, ensure_ascii=False, exclude_none=True) verified verbatim against evidence_content_digest."
+    },
+    "prompt_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "provider_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "configured_model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "mode": {
+      "const": "execute_frozen"
+    }
+  }
+}

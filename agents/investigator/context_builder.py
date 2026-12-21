@@ -130,17 +130,27 @@ class InvestigationContext(StrictModel):
         "evidence_content_digest hashes the canonical serialized context payload. "
         "snapshot_id alone identifies only episode scope/window, not identical contents."
     )
+    frozen_context_json: str | None = None
     context: InvestigationContextPayload
 
 
-def _compute_content_digest(payload: InvestigationContextPayload) -> str:
-    canonical = json.dumps(
+def canonicalize_context_payload(payload: InvestigationContextPayload) -> str:
+    """Return canonical UTF-8 JSON string covered by evidence_content_digest."""
+    return json.dumps(
         payload.model_dump(mode="json", exclude_none=True),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
-    ).encode("utf-8")
-    return "sha256:" + hashlib.sha256(canonical).hexdigest()
+    )
+
+
+def compute_digest_from_canonical_json(canonical_json: str) -> str:
+    """Hash exact UTF-8 canonical JSON bytes without re-serializing floats or keys."""
+    return "sha256:" + hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
+
+
+def _compute_content_digest(payload: InvestigationContextPayload) -> str:
+    return compute_digest_from_canonical_json(canonicalize_context_payload(payload))
 
 
 def build_investigation_context(
@@ -301,8 +311,10 @@ def build_investigation_context(
         disclaimers=filtered_disclaimers,
     )
 
-    digest = _compute_content_digest(payload)
+    frozen_json = canonicalize_context_payload(payload)
+    digest = compute_digest_from_canonical_json(frozen_json)
     return InvestigationContext(
         evidence_content_digest=digest,
+        frozen_context_json=frozen_json,
         context=payload,
     )
