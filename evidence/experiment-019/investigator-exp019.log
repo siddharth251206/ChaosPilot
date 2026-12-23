@@ -1,0 +1,4 @@
+chaospilot-investigator-1  | 2026-12-23 17:57:47,716 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.4:55532 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-23 17:57:51,388 INFO httpx HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.4:55532 - "POST /api/v1/investigations/execute-frozen HTTP/1.1" 200 OK

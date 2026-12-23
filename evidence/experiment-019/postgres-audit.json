@@ -1,0 +1,801 @@
+{
+  "incident": {
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "schema_version": "1.0",
+    "service": "order-service",
+    "status": "RESOLVED",
+    "opened_at": "2026-12-20T19:12:18.365982+00:00",
+    "updated_at": "2026-12-23T17:59:29.187252+00:00",
+    "resolved_at": "2026-12-23T17:59:29.187252+00:00",
+    "escalated_at": null,
+    "escalation_reason": null,
+    "version": 23
+  },
+  "exp019_anomaly": {
+    "id": 9,
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "rule_id": "http_p95_latency",
+    "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+    "clearing_event_id": "anom-dfd00c07f4555fe03f6dd2d0676b196c39cb20ad809f819bd01d3e2821eea975",
+    "opened_at": "2026-12-23T17:57:18.772448+00:00",
+    "cleared_at": "2026-12-23T17:59:24.202785+00:00"
+  },
+  "subsequent_anomalies": [
+    {
+      "id": 10,
+      "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+      "rule_id": "http_p95_latency",
+      "opening_event_id": "anom-f1509c183e03177eaa8b6fb8c6cc5a91f0a576a63be9aef98b4e5c97c65e3b9e",
+      "clearing_event_id": null,
+      "opened_at": "2026-12-23T18:11:36.907674+00:00",
+      "cleared_at": null
+    }
+  ],
+  "subsequent_incidents": [
+    {
+      "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+      "schema_version": "1.0",
+      "service": "order-service",
+      "status": "OPEN",
+      "opened_at": "2026-12-23T18:11:36.907674+00:00",
+      "updated_at": "2026-12-23T18:11:36.907674+00:00",
+      "resolved_at": null,
+      "escalated_at": null,
+      "escalation_reason": null,
+      "version": 1
+    }
+  ],
+  "investigation": {
+    "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+    "schema_version": "1.0",
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+    "logical_scope_key": "lsk-1de1dbb468c3d9c656c1add3a15f3edb3d5d57454281db9f9fed8fbdf61c8e98",
+    "revision": 1,
+    "previous_investigation_id": null,
+    "attempt_number": 1,
+    "authorization_reason": null,
+    "status": "COMPLETED",
+    "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+    "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44",
+    "frozen_context_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44",
+    "preparation_completed_at": "2026-12-23T17:57:47.757785+00:00",
+    "prompt_version": "rca-v1.0",
+    "provider_name": "gemini",
+    "configured_model": "gemini-3.1-flash-lite",
+    "execution_config_digest": "sha256:f7f8d49f8754958439fae86489f3140437dd6500733ca6f8dcd7c1fd4f26a945",
+    "model_version": "gemini-3.1-flash-lite",
+    "finish_reason": "STOP",
+    "owner_token": null,
+    "lease_expires_at": null,
+    "evidence_fetches": 0,
+    "model_requests_initiated": 1,
+    "model_responses_completed": 1,
+    "validation_retries": 0,
+    "prompt_tokens": 22163,
+    "output_tokens": 1122,
+    "thought_tokens": null,
+    "cached_tokens": null,
+    "total_tokens": 23285,
+    "duration_ms": 3639.925,
+    "failure_reason": null,
+    "error_detail": null,
+    "proposal_payload": {
+      "confidence": {
+        "score": 0.85,
+        "rationale": "The temporal correlation between the order-service latency spike and the payment-service dependency latency spike is exact. The absence of 5xx errors suggests the payment-service is functional but performing slowly.",
+        "is_calibrated_probability": false
+      },
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+      "schema_version": "1.0",
+      "dependency_path": [
+        "order-service",
+        "payment-service"
+      ],
+      "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+      "assessment_status": "supported_hypothesis",
+      "uncertainty_notes": [
+        "No access to internal logs for payment-service to determine the cause of the latency increase (e.g., database lock, GC pause, or external network congestion).",
+        "Dependency outcome rates for specific error types are missing, preventing confirmation of whether the latency is due to retries or slow processing."
+      ],
+      "affected_component": "order-service->payment-service",
+      "evidence_citations": [
+        {
+          "query_id": "dependency_p95_latency",
+          "citation_id": "cit-9ea2cdcc001426a7d4042eef364039523efb9a141d429a92c87fc8c1675de3ca",
+          "referenced_value": 1.3557692307692308,
+          "referenced_status": "valid",
+          "observation_summary": "Dependency p95 latency for payment-service increased from ~0.002s to 1.355s.",
+          "referenced_timestamp": "2026-12-23T17:57:18.772000074Z"
+        },
+        {
+          "query_id": "http_p95_latency",
+          "citation_id": "cit-006cdcd7c83a143476ee88376784eb3791e94193ff9ce4312a7e378fd07015fe",
+          "referenced_value": 1.3557692307692308,
+          "referenced_status": "valid",
+          "observation_summary": "Order-service p95 latency increased to 1.355s.",
+          "referenced_timestamp": "2026-12-23T17:57:18.772000074Z"
+        }
+      ],
+      "recommended_action": {
+        "rationale": "The latency originates from the payment-service dependency. Investigation should focus on the performance of the payment-service during the incident window.",
+        "action_type": "investigate_dependency",
+        "target_component": "payment-service"
+      },
+      "root_cause_summary": "The order-service experienced a significant increase in p95 latency starting around 2026-12-23T17:57:03Z, which correlates directly with a spike in the p95 latency of its dependency, the payment-service. While the payment-service itself reports 100% availability and no 5xx errors, the latency of the create_payment operation increased from ~2ms to ~1.35s, causing the order-service to breach its latency threshold.",
+      "alternative_hypotheses": [
+        {
+          "summary": "Internal resource exhaustion within order-service.",
+          "why_not_primary": "The latency increase is specifically tied to the dependency call latency, not general service performance."
+        }
+      ],
+      "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44"
+    },
+    "uncertainty_notes": [
+      "No access to internal logs for payment-service to determine the cause of the latency increase (e.g., database lock, GC pause, or external network congestion).",
+      "Dependency outcome rates for specific error types are missing, preventing confirmation of whether the latency is due to retries or slow processing."
+    ],
+    "requested_at": "2026-12-23T17:57:47.757785+00:00",
+    "started_at": "2026-12-23T17:57:47.781064+00:00",
+    "completed_at": "2026-12-23T17:57:51.435395+00:00",
+    "updated_at": "2026-12-23T17:57:51.435395+00:00",
+    "version": 3
+  },
+  "policy_decisions": [
+    {
+      "decision_id": "pdec-5b96389967738805c6ae1aa24b252567d34c0ee207f48592d680a5f82a05bf97",
+      "schema_version": "1.0",
+      "policy_version": "policy-v1.0",
+      "policy_config_digest": "sha256:8fb19257e6e24eb0af331a5fb8f1b5d0485ff9260e02ba01d215d308b79e686d",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+      "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+      "incident_version": 18,
+      "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+      "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44",
+      "action_type": "remove_managed_latency_toxic",
+      "action_category": "lab_remediation",
+      "target_component": "payment-service",
+      "outcome": "ALLOW",
+      "reasons": [
+        {
+          "code": "policy_checks_passed",
+          "detail": "all deterministic policy checks passed; separate transactional execution authorization is still required"
+        }
+      ],
+      "approval_id": "appr-6bfb79e2e917b95b36d4bb4cf1ce7f0d",
+      "approval_present": true,
+      "capability_available": true,
+      "is_execution_authorization": false,
+      "evaluated_at": "2026-12-23T17:58:18.856931+00:00",
+      "recorded_at": "2026-12-23T17:58:18.856931+00:00",
+      "candidate_origin": "lab_operator_candidate",
+      "lab_expected_toxic_spec": {
+        "name": "chaospilot-latency",
+        "type": "latency",
+        "stream": "downstream",
+        "toxicity": 1,
+        "jitter_ms": 0,
+        "latency_ms": 1000
+      }
+    }
+  ],
+  "approvals": [
+    {
+      "approval_id": "appr-6bfb79e2e917b95b36d4bb4cf1ce7f0d",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "incident_version": 18,
+      "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+      "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+      "action_type": "remove_managed_latency_toxic",
+      "target_component": "payment-service",
+      "approved_by": "operator-owner",
+      "approved_at": "2026-12-23T17:58:18.821487+00:00",
+      "expires_at": "2026-12-23T18:00:18.821487+00:00",
+      "consumed_by_action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+      "consumed_at": "2026-12-23T17:58:18.856931+00:00"
+    }
+  ],
+  "recovery_action": {
+    "status": "COMPLETED",
+    "version": 3,
+    "action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+    "updated_at": "2026-12-23T17:59:29.187252+00:00",
+    "action_type": "remove_managed_latency_toxic",
+    "approval_id": "appr-6bfb79e2e917b95b36d4bb4cf1ce7f0d",
+    "approved_at": "2026-12-23T17:58:18.821487+00:00",
+    "approved_by": "operator-owner",
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+    "blast_radius": 1,
+    "completed_at": "2026-12-23T17:58:18.912414+00:00",
+    "reason_codes": [
+      "policy_checks_passed"
+    ],
+    "authorized_at": "2026-12-23T17:58:18.856931+00:00",
+    "failure_reason": null,
+    "policy_version": "policy-v1.0",
+    "schema_version": "1.0",
+    "idempotency_key": "rkey-f3c5f917e147329abeb0463ed01afd95748fe4684afadce34350b32b89ee321e",
+    "candidate_origin": "lab_operator_candidate",
+    "execution_detail": {
+      "proxy": "payment-service",
+      "reason": "managed_toxic_removed_and_verified",
+      "outcome": "confirmed_removed",
+      "toxic_name": "chaospilot-latency",
+      "http_status": 200,
+      "delete_attempted": true,
+      "preserved_unrelated_count": 0
+    },
+    "incident_version": 18,
+    "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+    "lease_expires_at": null,
+    "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+    "target_component": "payment-service",
+    "execution_outcome": "confirmed_removed",
+    "policy_decision_id": "pdec-5b96389967738805c6ae1aa24b252567d34c0ee207f48592d680a5f82a05bf97",
+    "execution_started_at": "2026-12-23T17:58:18.892567+00:00",
+    "policy_config_digest": "sha256:8fb19257e6e24eb0af331a5fb8f1b5d0485ff9260e02ba01d215d308b79e686d",
+    "authorization_outcome": "ALLOW",
+    "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44",
+    "lab_expected_toxic_spec": {
+      "name": "chaospilot-latency",
+      "type": "latency",
+      "stream": "downstream",
+      "toxicity": 1,
+      "jitter_ms": 0,
+      "latency_ms": 1000
+    },
+    "authorization_expires_at": "2026-12-23T18:00:18.856931+00:00",
+    "recovery_verification_status": "VERIFIED_RECOVERED"
+  },
+  "recovery_action_has_owner_token": false,
+  "recovery_verification": {
+    "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+    "schema_version": "1.0",
+    "action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+    "service": "order-service",
+    "status": "VERIFIED_RECOVERED",
+    "action_completed_at": "2026-12-23T17:58:18.912414+00:00",
+    "lookback_window_seconds": 60,
+    "measurement_starts_at": "2026-12-23T17:59:18.912414+00:00",
+    "started_at": "2026-12-23T17:58:18.912414+00:00",
+    "deadline_at": "2026-12-23T18:03:18.912414+00:00",
+    "completed_at": "2026-12-23T17:59:29.187252+00:00",
+    "required_consecutive_healthy": 3,
+    "max_latency_p95_seconds": 0.3,
+    "max_error_ratio_5xx": 0.05,
+    "min_request_count": 10,
+    "max_sample_age_seconds": 15,
+    "consecutive_healthy": 3,
+    "consecutive_unhealthy": 0,
+    "total_observations": 15,
+    "last_eval_time": "2026-12-23T17:59:29.175442+00:00",
+    "last_sample_timestamp": 1798048765.71,
+    "outcome_reason": "sustained_healthy_recovery_verified",
+    "updated_at": "2026-12-23T17:59:29.187252+00:00",
+    "version": 16
+  },
+  "verification_observations": [
+    {
+      "observation_id": "rvob-a8d6b0be00557a62b1e03b77adf85bc5",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:18.965314+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:18.978141+00:00"
+    },
+    {
+      "observation_id": "rvob-f771fa5d04e284c40e3e9da75f9e5c59",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:23.964737+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:23.979282+00:00"
+    },
+    {
+      "observation_id": "rvob-23f5908bf99ee4e3d8c184849a0c4ffc",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:28.96364+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:28.973969+00:00"
+    },
+    {
+      "observation_id": "rvob-4f8ca1f3ed49555529f8ad666fa75326",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:33.961448+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:33.974898+00:00"
+    },
+    {
+      "observation_id": "rvob-a4c25f0191d75428095485f1b8948b4e",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:38.963154+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:38.981699+00:00"
+    },
+    {
+      "observation_id": "rvob-c3bcc3064bf0a7719da479a7e354ec30",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:43.960613+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:43.968998+00:00"
+    },
+    {
+      "observation_id": "rvob-bc3d21d9fee50a919c142714507d7643",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:49.079185+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:49.109415+00:00"
+    },
+    {
+      "observation_id": "rvob-02473ec378a390f95719738993ef57ce",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:54.084379+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:54.099104+00:00"
+    },
+    {
+      "observation_id": "rvob-b052fced3d4766073ba8091982cee799",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:58:59.078778+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:58:59.093397+00:00"
+    },
+    {
+      "observation_id": "rvob-15254ee4b2fcaae2f7376aa10d7bfacd",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:59:04.081669+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:59:04.095882+00:00"
+    },
+    {
+      "observation_id": "rvob-b117cf4dfa3950837285e7ad84038922",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:59:09.079943+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:59:09.086998+00:00"
+    },
+    {
+      "observation_id": "rvob-9e38f5303b98824918a0f5d52de777e2",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:59:14.083419+00:00",
+      "source_sample_timestamp": null,
+      "classification": "PRE_WINDOW_IGNORED",
+      "reason_codes": [
+        "rolling_window_overlaps_pre_action"
+      ],
+      "measured_values": {},
+      "recorded_at": "2026-12-23T17:59:14.099122+00:00"
+    },
+    {
+      "observation_id": "rvob-00916f3c45f02d0eae06109a52c854f7",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:59:19.178934+00:00",
+      "source_sample_timestamp": 1798048755.613,
+      "classification": "QUALIFYING_HEALTHY",
+      "reason_codes": [
+        "all_post_action_recovery_thresholds_met"
+      ],
+      "measured_values": {
+        "availability": 1,
+        "http_error_ratio_5xx": 0,
+        "request_count_estimated": 111.0365223070922,
+        "source_sample_timestamp": 1798048755.613,
+        "http_p95_latency_seconds": 0.0024615853658536586,
+        "payment_dependency_p95_seconds": 0.002458,
+        "payment_dependency_failure_ratio": 0
+      },
+      "recorded_at": "2026-12-23T17:59:19.195202+00:00"
+    },
+    {
+      "observation_id": "rvob-39ca270730ca0da85722ce64fb84218d",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:59:24.175534+00:00",
+      "source_sample_timestamp": 1798048760.71,
+      "classification": "QUALIFYING_HEALTHY",
+      "reason_codes": [
+        "all_post_action_recovery_thresholds_met"
+      ],
+      "measured_values": {
+        "availability": 1,
+        "http_error_ratio_5xx": 0,
+        "request_count_estimated": 109.75477234034848,
+        "source_sample_timestamp": 1798048760.71,
+        "http_p95_latency_seconds": 0.002462037037037037,
+        "payment_dependency_p95_seconds": 0.002457876712328767,
+        "payment_dependency_failure_ratio": 0
+      },
+      "recorded_at": "2026-12-23T17:59:24.186165+00:00"
+    },
+    {
+      "observation_id": "rvob-c8f6e8f2b9a8023098198f033a7f2bd4",
+      "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+      "eval_time": "2026-12-23T17:59:29.175442+00:00",
+      "source_sample_timestamp": 1798048765.71,
+      "classification": "QUALIFYING_HEALTHY",
+      "reason_codes": [
+        "all_post_action_recovery_thresholds_met"
+      ],
+      "measured_values": {
+        "availability": 1,
+        "http_error_ratio_5xx": 0,
+        "request_count_estimated": 109.75477234034848,
+        "source_sample_timestamp": 1798048765.71,
+        "http_p95_latency_seconds": 0.0024803125,
+        "payment_dependency_p95_seconds": 0.0024572916666666667,
+        "payment_dependency_failure_ratio": 0
+      },
+      "recorded_at": "2026-12-23T17:59:29.187252+00:00"
+    }
+  ],
+  "exp019_events": [
+    {
+      "event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_opened",
+      "source_anomaly_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+      "recorded_at": "2026-12-23T17:57:18.772448+00:00",
+      "payload": {
+        "type": "anomaly_opened",
+        "unit": "seconds",
+        "reason": "latency_threshold_exceeded",
+        "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 1.355769 seconds exceeds threshold 0.500000 seconds",
+        "rule_id": "http_p95_latency",
+        "service": "order-service",
+        "event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "observed": 1.3557692307692308,
+        "threshold": 0.5,
+        "confirmed_at": "2026-12-23T17:57:18.772448077Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-23T17:57:08.66526219Z"
+      }
+    },
+    {
+      "event_id": "ie-inv-fe97af43ce7ba3e858f1ec4648685667-v1",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "investigation_created",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:57:47.757785+00:00",
+      "payload": {
+        "status": "QUEUED",
+        "version": 1,
+        "revision": 1,
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:57:47.757785328Z",
+        "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+        "provider_name": "gemini",
+        "attempt_number": 1,
+        "prompt_version": "rca-v1.0",
+        "configured_model": "gemini-3.1-flash-lite",
+        "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "logical_scope_key": "lsk-1de1dbb468c3d9c656c1add3a15f3edb3d5d57454281db9f9fed8fbdf61c8e98",
+        "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44"
+      }
+    },
+    {
+      "event_id": "ie-inv-fe97af43ce7ba3e858f1ec4648685667-v2",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "investigation_claimed",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:57:47.781064+00:00",
+      "payload": {
+        "status": "RUNNING",
+        "version": 2,
+        "revision": 1,
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:57:47.781064Z",
+        "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+        "provider_name": "gemini",
+        "attempt_number": 1,
+        "prompt_version": "rca-v1.0",
+        "configured_model": "gemini-3.1-flash-lite",
+        "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "logical_scope_key": "lsk-1de1dbb468c3d9c656c1add3a15f3edb3d5d57454281db9f9fed8fbdf61c8e98",
+        "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44"
+      }
+    },
+    {
+      "event_id": "ie-inv-fe97af43ce7ba3e858f1ec4648685667-v3",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "investigation_completed",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:57:51.435395+00:00",
+      "payload": {
+        "status": "COMPLETED",
+        "version": 3,
+        "revision": 1,
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:57:51.435395Z",
+        "snapshot_id": "evid-75ee36330f4707d9727b78ccc04d8253057915e3c02620ff58a818f0999174b6",
+        "model_version": "gemini-3.1-flash-lite",
+        "provider_name": "gemini",
+        "attempt_number": 1,
+        "prompt_version": "rca-v1.0",
+        "configured_model": "gemini-3.1-flash-lite",
+        "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "logical_scope_key": "lsk-1de1dbb468c3d9c656c1add3a15f3edb3d5d57454281db9f9fed8fbdf61c8e98",
+        "evidence_content_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44"
+      }
+    },
+    {
+      "event_id": "tr-inc-ceecf6d702b7435874fe2769cdadbaa2-v18",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "lifecycle_transition",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.821487+00:00",
+      "payload": {
+        "reason": "investigation_completed_for_recovery",
+        "version": 18,
+        "to_status": "INVESTIGATING",
+        "from_status": "OPEN",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.821487753Z"
+      }
+    },
+    {
+      "event_id": "revt-1a1dad6c69cdb8df88d89ef1a4498b52",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "recovery_authorized",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.856931+00:00",
+      "payload": {
+        "status": "AUTHORIZED",
+        "outcome": "ALLOW",
+        "version": 1,
+        "action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+        "action_type": "remove_managed_latency_toxic",
+        "approval_id": "appr-6bfb79e2e917b95b36d4bb4cf1ce7f0d",
+        "decision_id": "pdec-5b96389967738805c6ae1aa24b252567d34c0ee207f48592d680a5f82a05bf97",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.856931Z",
+        "blast_radius": 1,
+        "reason_codes": [
+          "policy_checks_passed"
+        ],
+        "incident_version": 18,
+        "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "target_component": "payment-service",
+        "authorization_ttl_s": 120
+      }
+    },
+    {
+      "event_id": "tr-inc-ceecf6d702b7435874fe2769cdadbaa2-v19",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "lifecycle_transition",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.856931+00:00",
+      "payload": {
+        "reason": "recovery_action_authorized",
+        "version": 19,
+        "to_status": "RECOVERY_PENDING",
+        "from_status": "INVESTIGATING",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.856931Z"
+      }
+    },
+    {
+      "event_id": "revt-2d811b308ff75b745d0547b39cf74ec6",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "recovery_execution_claimed",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.892567+00:00",
+      "payload": {
+        "status": "EXECUTING",
+        "version": 2,
+        "action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+        "action_type": "remove_managed_latency_toxic",
+        "decision_id": "pdec-5b96389967738805c6ae1aa24b252567d34c0ee207f48592d680a5f82a05bf97",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.892567Z",
+        "blast_radius": 1,
+        "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "target_component": "payment-service"
+      }
+    },
+    {
+      "event_id": "tr-inc-ceecf6d702b7435874fe2769cdadbaa2-v20",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "lifecycle_transition",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.892567+00:00",
+      "payload": {
+        "reason": "recovery_execution_claimed",
+        "version": 20,
+        "to_status": "RECOVERING",
+        "from_status": "RECOVERY_PENDING",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.892567Z"
+      }
+    },
+    {
+      "event_id": "revt-94af3eaf680dd599d3dea22d9144953d",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "recovery_execution_completed",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.912414+00:00",
+      "payload": {
+        "status": "COMPLETED",
+        "version": 3,
+        "action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+        "action_type": "remove_managed_latency_toxic",
+        "decision_id": "pdec-5b96389967738805c6ae1aa24b252567d34c0ee207f48592d680a5f82a05bf97",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.912414Z",
+        "blast_radius": 1,
+        "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "target_component": "payment-service",
+        "execution_outcome": "confirmed_removed",
+        "verification_status": "PENDING_VERIFICATION"
+      }
+    },
+    {
+      "event_id": "tr-inc-ceecf6d702b7435874fe2769cdadbaa2-v21",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "lifecycle_transition",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:58:18.912414+00:00",
+      "payload": {
+        "reason": "recovery_execution_completed_awaiting_verification",
+        "version": 21,
+        "to_status": "VERIFYING",
+        "from_status": "RECOVERING",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:58:18.912414Z"
+      }
+    },
+    {
+      "event_id": "anom-dfd00c07f4555fe03f6dd2d0676b196c39cb20ad809f819bd01d3e2821eea975",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "anomaly_cleared",
+      "source_anomaly_event_id": "anom-dfd00c07f4555fe03f6dd2d0676b196c39cb20ad809f819bd01d3e2821eea975",
+      "recorded_at": "2026-12-23T17:59:24.202785+00:00",
+      "payload": {
+        "type": "anomaly_cleared",
+        "unit": "seconds",
+        "reason": "ok",
+        "message": "anomaly cleared after 3 consecutive recovery observations",
+        "rule_id": "http_p95_latency",
+        "service": "order-service",
+        "event_id": "anom-dfd00c07f4555fe03f6dd2d0676b196c39cb20ad809f819bd01d3e2821eea975",
+        "observed": 0.002462037037037037,
+        "threshold": 0.3,
+        "confirmed_at": "2026-12-23T17:59:24.202785749Z",
+        "schema_version": "1.0",
+        "consecutive_count": 3,
+        "first_observed_at": "2026-12-23T17:59:14.106285046Z"
+      }
+    },
+    {
+      "event_id": "revt-a64a81506556c5c9fcaa4dfb40da5fb2",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "recovery_verification_completed",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:59:29.187252+00:00",
+      "payload": {
+        "status": "VERIFIED_RECOVERED",
+        "version": 16,
+        "action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:59:29.187252Z",
+        "reason_codes": [
+          "all_post_action_recovery_thresholds_met"
+        ],
+        "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+        "verification_status": "VERIFIED_RECOVERED"
+      }
+    },
+    {
+      "event_id": "tr-inc-ceecf6d702b7435874fe2769cdadbaa2-v23",
+      "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+      "event_type": "lifecycle_transition",
+      "source_anomaly_event_id": null,
+      "recorded_at": "2026-12-23T17:59:29.187252+00:00",
+      "payload": {
+        "reason": "post_action_recovery_verified",
+        "version": 23,
+        "to_status": "RESOLVED",
+        "from_status": "VERIFYING",
+        "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+        "occurred_at": "2026-12-23T17:59:29.187252Z"
+      }
+    }
+  ],
+  "dispatch_budget": [
+    {
+      "budget_key": "global",
+      "max_model_calls": 4,
+      "reserved_calls": 0,
+      "consumed_calls": 4,
+      "updated_at": "2026-12-21T15:02:52.099966+00:00"
+    }
+  ],
+  "global_guard": [
+    {
+      "guard_key": "global",
+      "active_blast_radius": 0,
+      "updated_at": "2026-12-23T17:58:18.912414+00:00"
+    }
+  ],
+  "service_guards": [
+    {
+      "service": "payment-service",
+      "cooldown_until": "2026-12-23T18:08:18.856931+00:00",
+      "window_started_at": "2026-12-23T17:58:18.856931+00:00",
+      "actions_in_window": 1,
+      "last_action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+      "last_action_at": "2026-12-23T17:58:18.856931+00:00",
+      "updated_at": "2026-12-23T17:58:18.856931+00:00"
+    }
+  ],
+  "counts": {
+    "incidents": 2,
+    "anomalies": 10,
+    "investigations": 10,
+    "recovery_actions": 1,
+    "recovery_verifications": 1
+  }
+}

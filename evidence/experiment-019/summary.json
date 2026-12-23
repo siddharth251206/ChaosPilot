@@ -1,0 +1,72 @@
+{
+  "experiment": "experiment-019",
+  "date_utc": "2026-12-23",
+  "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+  "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+  "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+  "recovery_action_id": "ract-40ce2c230d32f8385b477c068d3acb36",
+  "verification_id": "rver-861322637dcf22ad1ecc94f218a8d0e7",
+  "timings_seconds": {
+    "fault_inject_begin_to_resolution": 155.289995,
+    "fault_inject_end_to_resolution": 155.212756,
+    "fault_inject_end_to_anomaly_confirm_ttd": 24.797952,
+    "anomaly_confirm_to_investigation_trigger_operator_wait": 28.860179,
+    "investigation_duration_ms": 3639.925,
+    "investigation_complete_to_recovery_trigger_operator_wait": 27.363274,
+    "actuator_execution_ms": 19.847,
+    "fault_inject_end_to_toxic_removed": 84.937918,
+    "post_action_verification_duration": 70.274838,
+    "recovery_trigger_to_verified_resolution": 70.388583,
+    "anomaly_confirm_to_resolution": 130.414804,
+    "anomaly_confirm_to_anomaly_cleared": 125.430337
+  },
+  "recovered_service_logs": {
+    "source": "docker logs chaospilot-order-service-1 / chaospilot-payment-service-1 (17:54:50Z..18:02:00Z)",
+    "request_id_prefix": "cp-20261223T175452Z-2997",
+    "order_service_total_post_orders": 685,
+    "order_service_all_201": true,
+    "pre_fault_count": 224,
+    "pre_fault_avg_ms": 1.11,
+    "during_fault_count": 55,
+    "during_fault_ge_1000ms": 54,
+    "during_fault_avg_ms": 997.55,
+    "during_fault_max_ms": 1005,
+    "first_high_latency_request": {
+      "time": "2026-12-23T17:56:55.327962827Z",
+      "request_id": "cp-20261223T175452Z-2997-225",
+      "duration_ms": 1001
+    },
+    "last_high_latency_request": {
+      "time": "2026-12-23T17:58:18.910392196Z",
+      "request_id": "cp-20261223T175452Z-2997-279",
+      "duration_ms": 759
+    },
+    "post_action_to_resolved_count": 129,
+    "post_action_to_resolved_ge_100ms": 0,
+    "post_action_to_resolved_avg_ms": 1.09,
+    "post_action_to_resolved_max_ms": 6,
+    "payment_service_count": 685,
+    "payment_service_all_200": true,
+    "payment_service_avg_ms": 0.01,
+    "payment_service_max_ms": 2
+  },
+  "prometheus_peaks_17_56_to_18_00_30": {
+    "order_p95_peak_s": 1.475,
+    "dep_p95_peak_s": 1.475,
+    "payment_p95_peak_s": 0.0009779411764705883
+  },
+  "overwritten_raw_artifacts_excluded": [
+    "traffic.log (overwritten by accidental 18:08:29Z..18:12:02Z run)",
+    "fault-injection.txt (overwritten by 18:11:13Z fault)",
+    "proxy-during-fault.json (overwritten at 18:11Z)",
+    "proxy-final.json (overwritten at 18:12Z)"
+  ],
+  "excluded_post_exp019_incident": "inc-1c47777e2157a96e820af25331f040dc (opened 18:11:36.907674Z, NOT part of Experiment 019)",
+  "runtime_safety_flags_verified_disabled": {
+    "CHAOSPILOT_RECOVERY_ENABLED": false,
+    "CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED": false,
+    "CHAOSPILOT_AUTO_DISPATCH_ENABLED": false,
+    "toxiproxy_payment_service_enabled": true,
+    "toxiproxy_payment_service_toxics": 0
+  }
+}

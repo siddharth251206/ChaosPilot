@@ -788,7 +788,7 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
 
 ## ADR-036: Durable Post-Action Recovery Verification & Controlled Runtime Integration (Phase 9.4)
 
-* **Status:** Accepted (Phase 9.4 Checkpointed Locally; Disabled by Default; Main DB Untouched)
+* **Status:** Accepted (Phase 9.4 Implemented & Verified Live via Operator-Approved Experiment 019; Disabled by Default)
 * **Date:** 2026-12-23
 * **Context:** Phase 9.3 (`7d71182`, `ADR-035`, `EV-043`) established that completing an external actuator action (`confirmed_removed`) does **not** prove the incident recovered. Phase 9.4 adds a durable, restart-resilient post-action verification state machine, legitimate incident lifecycle progression, and minimal opt-in runtime endpoints so a developer-executed Experiment 017 can exercise the full recovery loop safely.
 * **Decision:**
@@ -803,7 +803,7 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Certifying recovery immediately after `DELETE` returns `204`:* Unsafe — does not prove the service recovered or that another fault isn't active.
   * *Skipping `measurement_starts_at` clean window:* Allows pre-action healthy/mixed rolling averages or a single lucky sample to falsely resolve incidents.
   * *Allowing unauthenticated `approved_by` fields:* Violates `AGENTS.md` §6.5; requires constant-time operator token verification.
-* **Revisit Trigger:** Following developer-approved Experiment 017 live verification on the main Compose stack.
+* **Revisit Trigger:** Live Experiment 019 (`EV-046`) subsequently verified the full operator-approved flow (`OPEN → INVESTIGATING → RECOVERY_PENDING → RECOVERING → VERIFYING → RESOLVED`, `v23`, `12` `PRE_WINDOW_IGNORED` + `3` `QUALIFYING_HEALTHY`, `19.847 ms` actuator, `70.275 s` verification, `155.290 s` inject-to-resolved); runtime flags were returned to `false`. Revisit for RBAC/OIDC, additional workload actuators, and repeatable multi-run `MTTR`/rejection evaluations.
 
 ---
 

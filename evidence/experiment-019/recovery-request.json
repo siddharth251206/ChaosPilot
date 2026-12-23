@@ -1,0 +1,17 @@
+{
+  "opening_event_id": "anom-9bd837d2899ccb6ac1ec8cd98e069a9c9f74c9c51304ea151b1da357eb52ee9a",
+  "investigation_id": "inv-fe97af43ce7ba3e858f1ec4648685667",
+  "expected_incident_version": 17,
+  "expected_evidence_digest": "sha256:5d1b36bb9585674637c21cd703172ed4f9244ca1e9abbd73b626d70cb3fb1d44",
+  "target_component": "payment-service",
+  "expected_toxic": {
+    "name": "chaospilot-latency",
+    "type": "latency",
+    "stream": "downstream",
+    "latency_ms": 1000,
+    "jitter_ms": 0,
+    "toxicity": 1.0
+  },
+  "approved_by": "operator-owner",
+  "approval_ttl_seconds": 120
+}
