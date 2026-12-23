@@ -783,3 +783,24 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Adding Docker socket access or `restart_service` for Toxiproxy faults:* Violates least privilege and fails to remove proxy-level faults.
   * *Auto-retrying timed-out `DELETE` calls:* Risks masking concurrent out-of-band mutations and violates zero-blind-retry semantics.
 * **Revisit Trigger:** Phase 9.4 when implementing post-action telemetry verification windows (`VERIFYING` → `RESOLVED` vs. `ESCALATED`) and the controlled live end-to-end experiment.
+
+---
+
+## ADR-036: Durable Post-Action Recovery Verification & Controlled Runtime Integration (Phase 9.4)
+
+* **Status:** Accepted (Phase 9.4 Checkpointed Locally; Disabled by Default; Main DB Untouched)
+* **Date:** 2026-12-23
+* **Context:** Phase 9.3 (`7d71182`, `ADR-035`, `EV-043`) established that completing an external actuator action (`confirmed_removed`) does **not** prove the incident recovered. Phase 9.4 adds a durable, restart-resilient post-action verification state machine, legitimate incident lifecycle progression, and minimal opt-in runtime endpoints so a developer-executed Experiment 017 can exercise the full recovery loop safely.
+* **Decision:**
+  * **Additive migration `0007_recovery_verifications.sql`:**
+    * `recovery_verifications` — one row per `recovery_actions.action_id` (`PENDING` / `IN_PROGRESS` / `VERIFIED_RECOVERED` / `VERIFICATION_FAILED` / `INSUFFICIENT_EVIDENCE` / `UNCERTAIN`), persisting thresholds, `consecutive_healthy`, `consecutive_unhealthy`, `last_eval_time`, `last_sample_timestamp`, and an unresettable `deadline_at`. DB `CHECK` enforces **`measurement_starts_at >= action_completed_at + lookback_window_seconds`** (`60s` default) so rolling pre-action Prometheus samples can never certify recovery.
+    * `recovery_verification_observations` — **append-only** (`SELECT, INSERT` only for `chaospilot_app`), storing every evaluated observation, underlying scrape timestamp, classification, reason codes, and measured values.
+  * **Deterministic evaluator (`services/api/internal/verifier`):** Reuses `telemetry.Snapshot` and `detection` recovery thresholds (`p95 <= 0.3s`, `5xx <= 0.05`, `min_requests >= 10`, `max_sample_age = 15s`, `3` consecutive distinct fresh scrapes, plus `payment-service` dependency health checks for `order-service`). Pre-window, duplicate, missing, non-finite, stale, or low-traffic samples never increment `consecutive_healthy`.
+  * **Legitimate incident lifecycle integration:** No past lifecycle events are fabricated and `incident.CanTransition` is never bypassed. In the integrated runtime flow (`AdvanceIncidentState: true`): `OPEN -> INVESTIGATING` (real completed investigation exists), `INVESTIGATING -> RECOVERY_PENDING` (on `AuthorizeRecovery`), `RECOVERY_PENDING -> RECOVERING` (on `ClaimRecoveryExecution`), `RECOVERING -> VERIFYING` (on `COMPLETED` execution + creates `recovery_verifications`), `VERIFYING -> RESOLVED` (only on `VERIFIED_RECOVERED` with zero conflicting/new active anomalies), or `VERIFYING -> ESCALATED` on failure/conflict/expiry. Anomaly clearance, actuator completion, and incident resolution remain strictly separate concepts.
+  * **Minimal controlled runtime wiring (disabled by default):** `CHAOSPILOT_RECOVERY_ENABLED=false`, `CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED=false`; **zero automatic recovery invocation**. Mutating `POST /api/v1/incidents/{incident_id}/lab-recoveries` requires constant-time match of `X-ChaosPilot-Operator-Token` against `CHAOSPILOT_RECOVERY_OPERATOR_TOKEN` (min 24 chars, never logged), strict typed JSON (no arbitrary commands/URLs/actions), fresh live telemetry, current-episode `COMPLETED` investigation, independent read-only Toxiproxy match, and single-use approval. Read-only `GET`/`HEAD` endpoints expose recovery actions, verification state, and immutable observations (stripping `owner_token`/`lease_expires_at`).
+  * **MVP auth limitation:** A single shared environment token protects the local `127.0.0.1`-bound MVP endpoint; production deployments require full RBAC/OIDC, TLS, per-operator identity auditing, and approval separation of duties.
+* **Alternatives Considered:**
+  * *Certifying recovery immediately after `DELETE` returns `204`:* Unsafe — does not prove the service recovered or that another fault isn't active.
+  * *Skipping `measurement_starts_at` clean window:* Allows pre-action healthy/mixed rolling averages or a single lucky sample to falsely resolve incidents.
+  * *Allowing unauthenticated `approved_by` fields:* Violates `AGENTS.md` §6.5; requires constant-time operator token verification.
+* **Revisit Trigger:** Following developer-approved Experiment 017 live verification on the main Compose stack.

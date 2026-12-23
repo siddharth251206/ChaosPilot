@@ -604,6 +604,24 @@ func (r *Repository) AuthorizeRecovery(ctx context.Context, req recovery.Authori
 		return recovery.AuthorizationResult{}, err
 	}
 
+	// Optional Phase 9.4 lifecycle step: legitimately advance INVESTIGATING -> RECOVERY_PENDING
+	// (never fabricates OPEN -> INVESTIGATING or skips states).
+	if req.AdvanceIncidentState {
+		incFull, err := getIncidentTx(opCtx, tx, act.IncidentID, true)
+		if err != nil {
+			return recovery.AuthorizationResult{}, err
+		}
+		if incFull.Status == incident.StatusInvestigating {
+			trAt := evalAt
+			if trAt.Before(incFull.UpdatedAt.UTC()) {
+				trAt = incFull.UpdatedAt.UTC()
+			}
+			if _, _, err := transitionIncidentTx(opCtx, tx, incFull, incident.StatusRecoveryPending, trAt, "recovery_action_authorized"); err != nil {
+				return recovery.AuthorizationResult{}, err
+			}
+		}
+	}
+
 	if err := tx.Commit(opCtx); err != nil {
 		return recovery.AuthorizationResult{}, classifyError("commit recovery authorization", err)
 	}

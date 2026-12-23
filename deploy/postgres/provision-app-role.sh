@@ -99,7 +99,7 @@ SELECT t.tbl,
        has_table_privilege(:'role', 'public.' || t.tbl, 'UPDATE')   AS upd,
        has_table_privilege(:'role', 'public.' || t.tbl, 'DELETE')   AS del,
        has_table_privilege(:'role', 'public.' || t.tbl, 'TRUNCATE') AS trunc
-  FROM (VALUES ('incidents'), ('incident_anomalies'), ('incident_events'), ('incident_investigations'), ('investigation_dispatch_jobs'), ('investigation_dispatch_budget'), ('investigation_service_cooldowns'), ('recovery_policy_decisions'), ('recovery_approvals'), ('recovery_actions'), ('recovery_service_guards'), ('recovery_global_guard'), ('schema_migrations')) AS t(tbl)
+  FROM (VALUES ('incidents'), ('incident_anomalies'), ('incident_events'), ('incident_investigations'), ('investigation_dispatch_jobs'), ('investigation_dispatch_budget'), ('investigation_service_cooldowns'), ('recovery_policy_decisions'), ('recovery_approvals'), ('recovery_actions'), ('recovery_service_guards'), ('recovery_global_guard'), ('recovery_verifications'), ('recovery_verification_observations'), ('schema_migrations')) AS t(tbl)
  WHERE to_regclass('public.' || t.tbl) IS NOT NULL
  ORDER BY t.tbl;
 
@@ -174,6 +174,15 @@ SELECT CASE WHEN to_regclass('public.recovery_actions') IS NOT NULL
     THEN format('REVOKE ALL ON TABLE recovery_approvals, recovery_actions, recovery_service_guards, recovery_global_guard FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE recovery_approvals, recovery_actions, recovery_service_guards, recovery_global_guard TO %I', :'app_role', :'app_role')
     ELSE 'SELECT 1'
 END \gexec
+-- Recovery verification tables (additive migration 0007; observations are append-only).
+SELECT CASE WHEN to_regclass('public.recovery_verifications') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE recovery_verifications FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE recovery_verifications TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
+SELECT CASE WHEN to_regclass('public.recovery_verification_observations') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE recovery_verification_observations FROM PUBLIC, %I; GRANT SELECT, INSERT ON TABLE recovery_verification_observations TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
 SELECT format('GRANT SELECT, INSERT ON TABLE incident_events TO %I', :'app_role') \gexec
 SELECT format('GRANT USAGE, SELECT ON SEQUENCE incident_anomalies_id_seq TO %I', :'app_role') \gexec
 SQL
@@ -237,6 +246,15 @@ SELECT CASE WHEN to_regclass('public.recovery_policy_decisions') IS NOT NULL
 END \gexec
 SELECT CASE WHEN to_regclass('public.recovery_actions') IS NOT NULL
     THEN format('REVOKE ALL ON TABLE recovery_approvals, recovery_actions, recovery_service_guards, recovery_global_guard FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE recovery_approvals, recovery_actions, recovery_service_guards, recovery_global_guard TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
+-- Recovery verification tables (additive migration 0007; observations are append-only).
+SELECT CASE WHEN to_regclass('public.recovery_verifications') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE recovery_verifications FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE recovery_verifications TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
+SELECT CASE WHEN to_regclass('public.recovery_verification_observations') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE recovery_verification_observations FROM PUBLIC, %I; GRANT SELECT, INSERT ON TABLE recovery_verification_observations TO %I', :'app_role', :'app_role')
     ELSE 'SELECT 1'
 END \gexec
 -- incident_events is append-only for the application role (no UPDATE/DELETE/TRUNCATE).

@@ -81,8 +81,8 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
   * Per-service cooldown & rate limiting *(Phase 9.2 durable `recovery_service_guards` & `recovery_global_guard` verified in isolated PostgreSQL `EV-042`; main DB untouched.)*
   * Blast-radius guard *(Phase 9.2 transactional reservation & expiration release verified in isolated PostgreSQL `EV-042`; Phase 9.3 retains capacity on `UNCERTAIN` outcomes.)*
   * Confidence threshold & `dry-run` vs. `auto-execute` modes *(Explicitly refuses LLM `confidence.score` as sufficient authorization; uses `ALLOW`/`DENY`/`REQUIRE_APPROVAL` with `is_execution_authorization: false`.)*
-* [ ] Implement bounded recovery actuators for the sample workload (e.g., enable circuit breaker/fallback mode, restart unhealthy container/process, reset fault toggle in controlled test scenarios). *(Phase 9.3 bounded executor + opt-in Toxiproxy `remove_managed_latency_toxic` lab actuator checkpointed locally, `ADR-035`, `EV-043`; disabled by default. `restart_service` and `enable_circuit_breaker` remain unavailable.)*
-* [ ] Implement post-recovery SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`).
+* [ ] Implement bounded recovery actuators for the sample workload (e.g., enable circuit breaker/fallback mode, restart unhealthy container/process, reset fault toggle in controlled test scenarios). *(Phase 9.3 committed `7d71182`, `ADR-035`, `EV-043`; disabled by default. `restart_service` and `enable_circuit_breaker` remain unavailable.)*
+* [ ] Implement post-recovery SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`). *(Phase 9.4 durable verifier, `0007`, Compose/`.env.example` wiring, gated runtime endpoints & Experiment 017 runbook committed locally, `ADR-036`, `EV-044`; main DB untouched, disabled by default.)*
 * [ ] Implement reliability summary endpoint/report (TTD, time to diagnose, TTR/MTTR, policy accept/reject counts).
 * [ ] Run end-to-end closed-loop chaos scenarios proving both **safe recovery** and **safe rejection** of disallowed/cooldown-violating proposals.
 

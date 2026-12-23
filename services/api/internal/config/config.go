@@ -56,6 +56,18 @@ const (
 	DefaultAutoDispatchServiceCooldown = 5 * time.Minute
 	DefaultAutoDispatchGlobalBudget    = 10
 	DefaultAutoDispatchLeaseDuration   = 85 * time.Second
+	DefaultRecoveryEnabled             = false
+	DefaultToxiproxyActuatorEnabled    = false
+	DefaultToxiproxyBaseURL            = "http://toxiproxy:8474"
+	DefaultToxiproxyAllowedProxies     = "payment-service"
+	DefaultRecoveryVerifyLookback      = 60 * time.Second
+	DefaultRecoveryVerifyTimeout       = 5 * time.Minute
+	DefaultRecoveryVerifyPollInterval  = 5 * time.Second
+	DefaultRecoveryVerifyConsecutive   = 3
+	DefaultRecoveryVerifyMaxLatencyP95 = 0.3
+	DefaultRecoveryVerifyMaxErrorRatio = 0.05
+	DefaultRecoveryVerifyMinRequests   = 10.0
+	MinRecoveryOperatorTokenLen        = 24
 )
 
 // Config holds immutable runtime configuration for the ChaosPilot API service.
@@ -109,6 +121,18 @@ type Config struct {
 	AutoDispatchServiceCooldown time.Duration
 	AutoDispatchGlobalBudget    int
 	AutoDispatchLeaseDuration   time.Duration
+	RecoveryEnabled             bool
+	ToxiproxyActuatorEnabled    bool
+	ToxiproxyBaseURL            string
+	ToxiproxyAllowedProxies     string
+	RecoveryOperatorToken       string
+	RecoveryVerifyLookback      time.Duration
+	RecoveryVerifyTimeout       time.Duration
+	RecoveryVerifyPollInterval  time.Duration
+	RecoveryVerifyConsecutive   int
+	RecoveryVerifyMaxLatencyP95 float64
+	RecoveryVerifyMaxErrorRatio float64
+	RecoveryVerifyMinRequests   float64
 }
 
 // Load reads service configuration from process environment variables.
@@ -169,6 +193,17 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		AutoDispatchServiceCooldown: DefaultAutoDispatchServiceCooldown,
 		AutoDispatchGlobalBudget:    DefaultAutoDispatchGlobalBudget,
 		AutoDispatchLeaseDuration:   DefaultAutoDispatchLeaseDuration,
+		RecoveryEnabled:             DefaultRecoveryEnabled,
+		ToxiproxyActuatorEnabled:    DefaultToxiproxyActuatorEnabled,
+		ToxiproxyBaseURL:            DefaultToxiproxyBaseURL,
+		ToxiproxyAllowedProxies:     DefaultToxiproxyAllowedProxies,
+		RecoveryVerifyLookback:      DefaultRecoveryVerifyLookback,
+		RecoveryVerifyTimeout:       DefaultRecoveryVerifyTimeout,
+		RecoveryVerifyPollInterval:  DefaultRecoveryVerifyPollInterval,
+		RecoveryVerifyConsecutive:   DefaultRecoveryVerifyConsecutive,
+		RecoveryVerifyMaxLatencyP95: DefaultRecoveryVerifyMaxLatencyP95,
+		RecoveryVerifyMaxErrorRatio: DefaultRecoveryVerifyMaxErrorRatio,
+		RecoveryVerifyMinRequests:   DefaultRecoveryVerifyMinRequests,
 	}
 
 	if val, ok := lookup("CHAOSPILOT_LISTEN_ADDR"); ok {
@@ -431,7 +466,84 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	// Phase 9.4 controlled recovery & verification configuration (disabled by default).
+	if val, ok := lookup("CHAOSPILOT_RECOVERY_ENABLED"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(val))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_RECOVERY_ENABLED %q: %w", val, err)
+		}
+		cfg.RecoveryEnabled = b
+	}
+	if val, ok := lookup("CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(val))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED %q: %w", val, err)
+		}
+		cfg.ToxiproxyActuatorEnabled = b
+	}
+	if val, ok := lookup("CHAOSPILOT_TOXIPROXY_BASE_URL"); ok && strings.TrimSpace(val) != "" {
+		cfg.ToxiproxyBaseURL = strings.TrimRight(strings.TrimSpace(val), "/")
+	}
+	if val, ok := lookup("CHAOSPILOT_TOXIPROXY_ALLOWED_PROXIES"); ok && strings.TrimSpace(val) != "" {
+		cfg.ToxiproxyAllowedProxies = strings.TrimSpace(val)
+	}
+	if val, ok := lookup("CHAOSPILOT_RECOVERY_OPERATOR_TOKEN"); ok {
+		cfg.RecoveryOperatorToken = val
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_RECOVERY_VERIFY_LOOKBACK", &cfg.RecoveryVerifyLookback); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_RECOVERY_VERIFY_TIMEOUT", &cfg.RecoveryVerifyTimeout); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_RECOVERY_VERIFY_POLL_INTERVAL", &cfg.RecoveryVerifyPollInterval); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveInt(lookup, "CHAOSPILOT_RECOVERY_VERIFY_CONSECUTIVE", &cfg.RecoveryVerifyConsecutive); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveFloat(lookup, "CHAOSPILOT_RECOVERY_VERIFY_MAX_LATENCY_P95", &cfg.RecoveryVerifyMaxLatencyP95); err != nil {
+		return Config{}, err
+	}
+	if err := parseRatio(lookup, "CHAOSPILOT_RECOVERY_VERIFY_MAX_ERROR_RATIO", &cfg.RecoveryVerifyMaxErrorRatio); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveFloat(lookup, "CHAOSPILOT_RECOVERY_VERIFY_MIN_REQUESTS", &cfg.RecoveryVerifyMinRequests); err != nil {
+		return Config{}, err
+	}
+	if cfg.RecoveryEnabled {
+		if !cfg.IncidentPersistenceEnabled {
+			return Config{}, fmt.Errorf("CHAOSPILOT_RECOVERY_ENABLED requires CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED=true")
+		}
+		if len(cfg.RecoveryOperatorToken) < MinRecoveryOperatorTokenLen {
+			return Config{}, fmt.Errorf("CHAOSPILOT_RECOVERY_ENABLED requires CHAOSPILOT_RECOVERY_OPERATOR_TOKEN length >= %d", MinRecoveryOperatorTokenLen)
+		}
+		if cfg.RecoveryVerifyTimeout <= cfg.RecoveryVerifyLookback {
+			return Config{}, fmt.Errorf("CHAOSPILOT_RECOVERY_VERIFY_TIMEOUT (%s) must exceed CHAOSPILOT_RECOVERY_VERIFY_LOOKBACK (%s)", cfg.RecoveryVerifyTimeout, cfg.RecoveryVerifyLookback)
+		}
+	}
+	if cfg.ToxiproxyActuatorEnabled {
+		u, err := url.Parse(cfg.ToxiproxyBaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_TOXIPROXY_BASE_URL %q", cfg.ToxiproxyBaseURL)
+		}
+		if len(cfg.AllowedProxiesList()) == 0 {
+			return Config{}, fmt.Errorf("CHAOSPILOT_TOXIPROXY_ALLOWED_PROXIES must be non-empty when actuator enabled")
+		}
+	}
+
 	return cfg, nil
+}
+
+// AllowedProxiesList returns the non-empty comma-separated proxy allowlist entries.
+func (c Config) AllowedProxiesList() []string {
+	var out []string
+	for _, p := range strings.Split(c.ToxiproxyAllowedProxies, ",") {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func parsePositiveDuration(lookup func(string) (string, bool), key string, dst *time.Duration) error {

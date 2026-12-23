@@ -240,6 +240,9 @@ type AuthorizationRequest struct {
 	LabCandidate *policy.LabActionCandidate
 	// Capabilities defaults to NoopCapabilityRegistry (fail closed) when nil.
 	Capabilities CapabilityRegistry
+	// AdvanceIncidentState, when true, transitions an INVESTIGATING incident to RECOVERY_PENDING
+	// atomically upon authorization. Defaults to false for isolated authorization tests.
+	AdvanceIncidentState bool
 }
 
 // AuthorizationResult reports the persisted outcome of AuthorizeRecovery.

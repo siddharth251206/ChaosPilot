@@ -1151,7 +1151,9 @@ func sanitizeEventPayload(eventType string, raw json.RawMessage) json.RawMessage
 	case "recovery_authorized", "recovery_denied", "recovery_approval_required",
 		"recovery_capability_unavailable", "recovery_authorization_expired",
 		"recovery_execution_claimed", "recovery_execution_completed",
-		"recovery_execution_failed", "recovery_execution_uncertain":
+		"recovery_execution_failed", "recovery_execution_uncertain",
+		"recovery_verification_started", "recovery_verification_completed",
+		"recovery_verification_failed":
 		allowed = allowedRecoveryPayloadFields
 	default:
 		return json.RawMessage(`{}`)

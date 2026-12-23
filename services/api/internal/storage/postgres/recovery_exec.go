@@ -12,25 +12,29 @@ import (
 
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/incident"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/recovery"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/verifier"
 )
 
 // ClaimRecoveryExecutionRequest claims an already-persisted AUTHORIZED recovery action for execution.
 type ClaimRecoveryExecutionRequest struct {
-	ActionID        string
-	ExpectedVersion int
-	LeaseDuration   time.Duration
-	Capabilities    recovery.CapabilityRegistry
+	ActionID             string
+	ExpectedVersion      int
+	LeaseDuration        time.Duration
+	Capabilities         recovery.CapabilityRegistry
+	AdvanceIncidentState bool
 }
 
 // FinalizeRecoveryExecutionRequest persists the execution outcome of an EXECUTING recovery action.
 // Strictly fenced by owner_token, expected_version, and unexpired lease_expires_at against PG clock_timestamp().
 type FinalizeRecoveryExecutionRequest struct {
-	ActionID        string
-	OwnerToken      string
-	ExpectedVersion int
-	Outcome         recovery.ExecutionOutcome
-	FailureReason   string
-	Detail          json.RawMessage
+	ActionID             string
+	OwnerToken           string
+	ExpectedVersion      int
+	Outcome              recovery.ExecutionOutcome
+	FailureReason        string
+	Detail               json.RawMessage
+	AdvanceIncidentState bool
+	VerificationConfig   *verifier.Config
 }
 
 // ClaimRecoveryExecution atomically re-verifies authorization expiry, current incident/anomaly state,
@@ -185,6 +189,20 @@ func (r *Repository) ClaimRecoveryExecution(ctx context.Context, req ClaimRecove
 		"version":          nextVersion,
 	}); err != nil {
 		return recovery.Action{}, err
+	}
+
+	if req.AdvanceIncidentState && incStatus == incident.StatusRecoveryPending {
+		incFull, err := getIncidentTx(opCtx, tx, act.IncidentID, true)
+		if err != nil {
+			return recovery.Action{}, err
+		}
+		trAt := now
+		if trAt.Before(incFull.UpdatedAt.UTC()) {
+			trAt = incFull.UpdatedAt.UTC()
+		}
+		if _, _, err := transitionIncidentTx(opCtx, tx, incFull, incident.StatusRecovering, trAt, "recovery_execution_claimed"); err != nil {
+			return recovery.Action{}, err
+		}
 	}
 
 	if err := tx.Commit(opCtx); err != nil {
@@ -345,6 +363,28 @@ func (r *Repository) FinalizeRecoveryExecution(ctx context.Context, req Finalize
 		"version":             nextVersion,
 	}); err != nil {
 		return recovery.Action{}, err
+	}
+
+	// Optional Phase 9.4 lifecycle & verification creation on COMPLETED execution (NEVER resolves!).
+	if req.AdvanceIncidentState && targetStatus == recovery.StatusCompleted {
+		incFull, err := getIncidentTx(opCtx, tx, act.IncidentID, true)
+		if err != nil {
+			return recovery.Action{}, err
+		}
+		if incFull.Status == incident.StatusRecovering {
+			trAt := now
+			if trAt.Before(incFull.UpdatedAt.UTC()) {
+				trAt = incFull.UpdatedAt.UTC()
+			}
+			if _, _, err := transitionIncidentTx(opCtx, tx, incFull, incident.StatusVerifying, trAt, "recovery_execution_completed_awaiting_verification"); err != nil {
+				return recovery.Action{}, err
+			}
+		}
+		if req.VerificationConfig != nil {
+			if _, err := createVerificationForActionTx(opCtx, tx, act, incFull.Service, now, *req.VerificationConfig); err != nil {
+				return recovery.Action{}, err
+			}
+		}
 	}
 
 	if err := tx.Commit(opCtx); err != nil {

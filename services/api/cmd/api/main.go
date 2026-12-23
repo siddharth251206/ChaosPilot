@@ -9,11 +9,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/actuator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/config"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/detection"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/dispatcher"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/evidence"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/executor"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigation"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigatorclient"
@@ -23,6 +25,7 @@ import (
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/server"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/storage/postgres"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/telemetry"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/verifier"
 )
 
 const serviceName = "chaospilot-api"
@@ -63,6 +66,8 @@ func run(ctx context.Context, logOut io.Writer) error {
 		"incident_persistence_enabled", cfg.IncidentPersistenceEnabled,
 		"investigator_enabled", cfg.InvestigatorEnabled,
 		"auto_dispatch_enabled", cfg.AutoDispatchEnabled,
+		"recovery_enabled", cfg.RecoveryEnabled,
+		"toxiproxy_actuator_enabled", cfg.ToxiproxyActuatorEnabled,
 	)
 
 	var (
@@ -71,10 +76,14 @@ func run(ctx context.Context, logOut io.Writer) error {
 		incidentReader   server.IncidentReader
 		evidenceProvider server.EvidenceProvider
 		investigationSvc server.InvestigationService
+		recoveryReader   server.RecoveryReader
+		labRecoverySvc   server.LabRecoveryService
+		operatorToken    string
 		invClient        *investigatorclient.Client
 		triggerTimeout   time.Duration
 		monDone          chan struct{}
 		dispatchDone     chan struct{}
+		verifyDone       chan struct{}
 	)
 	if cfg.MonitorEnabled {
 		promClient, err = prometheus.New(cfg.PrometheusBaseURL, cfg.PrometheusTimeout)
@@ -258,6 +267,82 @@ func run(ctx context.Context, logOut io.Writer) error {
 					}()
 				}
 			}
+
+			// Controlled recovery & post-action verification (Phase 9.4 — disabled by default).
+			if cfg.RecoveryEnabled {
+				if err := repo.VerifyRecoverySchema(ctx); err != nil {
+					pgDB.Close()
+					return fmt.Errorf("verify recovery schema (apply migrations 0005-0007 and grants first): %w", err)
+				}
+				allowed := make(map[string]bool)
+				for _, p := range cfg.AllowedProxiesList() {
+					allowed[p] = true
+				}
+				labAct, err := actuator.NewToxiproxyLabActuator(actuator.Config{
+					Enabled:        cfg.ToxiproxyActuatorEnabled,
+					BaseURL:        cfg.ToxiproxyBaseURL,
+					AllowedProxies: allowed,
+				})
+				if err != nil {
+					pgDB.Close()
+					return fmt.Errorf("create toxiproxy lab actuator: %w", err)
+				}
+				vCfg := verifier.Config{
+					LookbackWindow:             cfg.RecoveryVerifyLookback,
+					VerificationTimeout:        cfg.RecoveryVerifyTimeout,
+					RequiredConsecutiveHealthy: cfg.RecoveryVerifyConsecutive,
+					MaxUnhealthyBeforeFail:     verifier.DefaultMaxUnhealthy,
+					MaxLatencyP95Seconds:       cfg.RecoveryVerifyMaxLatencyP95,
+					MaxErrorRatio5xx:           cfg.RecoveryVerifyMaxErrorRatio,
+					MinRequestCount:            cfg.RecoveryVerifyMinRequests,
+					MaxSampleAge:               cfg.TelemetryMaxSampleAge,
+					CheckPaymentDependency:     true,
+				}
+				execSvc, err := executor.New(repo, labAct, executor.Config{
+					LeaseDuration:        executor.DefaultConfig().LeaseDuration,
+					ExecutionTimeout:     executor.DefaultConfig().ExecutionTimeout,
+					AdvanceIncidentState: true,
+					VerificationConfig:   &vCfg,
+				})
+				if err != nil {
+					pgDB.Close()
+					return fmt.Errorf("create recovery executor: %w", err)
+				}
+				recoveryReader = repo
+				labRecoverySvc = &labRecoveryAdapter{
+					cfg:       cfg,
+					repo:      repo,
+					collector: collector,
+					labAct:    labAct,
+					exec:      execSvc,
+				}
+				operatorToken = cfg.RecoveryOperatorToken
+
+				vRunner := verifier.NewRunner(repo, collector, cfg.RecoveryVerifyPollInterval, logger,
+					func(rCtx context.Context, rec verifier.Record, snap telemetry.Snapshot) error {
+						_, err := repo.RecordVerificationObservation(rCtx, postgres.RecordVerificationObservationRequest{
+							VerificationID:         rec.VerificationID,
+							ExpectedVersion:        rec.Version,
+							Snapshot:               snap,
+							MaxUnhealthyBeforeFail: vCfg.MaxUnhealthyBeforeFail,
+							CheckPaymentDependency: vCfg.CheckPaymentDependency,
+						})
+						return err
+					},
+				)
+				verifyDone = make(chan struct{})
+				go func() {
+					defer close(verifyDone)
+					_ = vRunner.Run(ctx)
+				}()
+				logger.Info("controlled recovery runtime enabled (manual operator trigger only; no auto-execution)",
+					"toxiproxy_actuator_enabled", cfg.ToxiproxyActuatorEnabled,
+					"toxiproxy_base_url", cfg.ToxiproxyBaseURL,
+					"verify_lookback", cfg.RecoveryVerifyLookback.String(),
+					"verify_timeout", cfg.RecoveryVerifyTimeout.String(),
+					"verify_consecutive", cfg.RecoveryVerifyConsecutive,
+				)
+			}
 		}
 
 		runner, err := monitoring.New(collector, evaluator, detector, monCfg)
@@ -285,6 +370,9 @@ func run(ctx context.Context, logOut io.Writer) error {
 		IncidentReader:   incidentReader,
 		EvidenceProvider: evidenceProvider,
 		InvestigationSvc: investigationSvc,
+		RecoveryReader:   recoveryReader,
+		LabRecoverySvc:   labRecoverySvc,
+		OperatorToken:    operatorToken,
 	})
 	if err != nil {
 		if pgDB != nil {
@@ -315,7 +403,17 @@ func run(ctx context.Context, logOut io.Writer) error {
 		}
 	}
 
-	// Close PostgreSQL pool only after the monitoring loop and dispatcher have stopped.
+	if verifyDone != nil {
+		waitCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer cancel()
+		select {
+		case <-verifyDone:
+		case <-waitCtx.Done():
+			logger.Warn("recovery verification poller did not stop before shutdown timeout")
+		}
+	}
+
+	// Close PostgreSQL pool only after the monitoring loop, dispatcher, and verifier have stopped.
 	if pgDB != nil {
 		pgDB.Close()
 		logger.Info("incident persistence pool closed")

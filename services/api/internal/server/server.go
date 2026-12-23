@@ -33,6 +33,9 @@ type Options struct {
 	IncidentReader   IncidentReader
 	EvidenceProvider EvidenceProvider
 	InvestigationSvc InvestigationService
+	RecoveryReader   RecoveryReader
+	LabRecoverySvc   LabRecoveryService
+	OperatorToken    string
 }
 
 // Server wraps the HTTP server, routing, middleware, and readiness lifecycle.
@@ -45,6 +48,9 @@ type Server struct {
 	incidentReader   IncidentReader
 	evidenceProvider EvidenceProvider
 	investigationSvc InvestigationService
+	recoveryReader   RecoveryReader
+	labRecoverySvc   LabRecoveryService
+	operatorToken    string
 	ready            atomic.Bool
 	handler          http.Handler
 	httpServer       *http.Server
@@ -82,6 +88,9 @@ func New(opts Options) (*Server, error) {
 		incidentReader:   opts.IncidentReader,
 		evidenceProvider: opts.EvidenceProvider,
 		investigationSvc: opts.InvestigationSvc,
+		recoveryReader:   opts.RecoveryReader,
+		labRecoverySvc:   opts.LabRecoverySvc,
+		operatorToken:    opts.OperatorToken,
 	}
 
 	mux := http.NewServeMux()
@@ -94,6 +103,10 @@ func New(opts Options) (*Server, error) {
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/evidence", s.allowGETOrHEAD(s.handleGetIncidentEvidence))
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/investigations", s.handleInvestigationsCollection)
 	mux.HandleFunc("/api/v1/incidents/{incident_id}/investigations/{investigation_id}", s.allowGETOrHEAD(s.handleGetInvestigation))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/recovery-actions", s.allowGETOrHEAD(s.handleListRecoveryActions))
+	mux.HandleFunc("/api/v1/incidents/{incident_id}/lab-recoveries", s.handleTriggerLabRecovery)
+	mux.HandleFunc("/api/v1/recovery-actions/{action_id}", s.allowGETOrHEAD(s.handleGetRecoveryAction))
+	mux.HandleFunc("/api/v1/recovery-actions/{action_id}/verification", s.allowGETOrHEAD(s.handleGetRecoveryVerification))
 	mux.HandleFunc("/{$}", s.allowGETOrHEAD(s.handleInfo))
 	mux.HandleFunc("/", s.handleNotFound)
 

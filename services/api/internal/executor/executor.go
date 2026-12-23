@@ -21,6 +21,7 @@ import (
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/policy"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/recovery"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/storage/postgres"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/verifier"
 )
 
 // Store defines the narrow transactional persistence contract required by Executor.
@@ -38,8 +39,10 @@ type LabToxicHandler interface {
 
 // Config configures bounded execution leases and timeouts.
 type Config struct {
-	LeaseDuration    time.Duration
-	ExecutionTimeout time.Duration
+	LeaseDuration        time.Duration
+	ExecutionTimeout     time.Duration
+	AdvanceIncidentState bool
+	VerificationConfig   *verifier.Config
 }
 
 // DefaultConfig ensures lease duration exceeds execution timeout + finalization headroom.
@@ -85,10 +88,11 @@ func (e *Executor) ExecuteAuthorized(ctx context.Context, actionID string, expec
 
 	// Step 1: Atomic DB claim (short transaction; commits before any external side effect).
 	claimed, err := e.store.ClaimRecoveryExecution(ctx, postgres.ClaimRecoveryExecutionRequest{
-		ActionID:        actionID,
-		ExpectedVersion: expectedVersion,
-		LeaseDuration:   e.cfg.LeaseDuration,
-		Capabilities:    caps,
+		ActionID:             actionID,
+		ExpectedVersion:      expectedVersion,
+		LeaseDuration:        e.cfg.LeaseDuration,
+		Capabilities:         caps,
+		AdvanceIncidentState: e.cfg.AdvanceIncidentState,
 	})
 	if err != nil {
 		return recovery.Action{}, err
@@ -135,11 +139,13 @@ func (e *Executor) ExecuteAuthorized(ctx context.Context, actionID string, expec
 		ownerToken = *claimed.OwnerToken
 	}
 	return e.store.FinalizeRecoveryExecution(finCtx, postgres.FinalizeRecoveryExecutionRequest{
-		ActionID:        claimed.ActionID,
-		OwnerToken:      ownerToken,
-		ExpectedVersion: claimed.Version,
-		Outcome:         execRes.Outcome,
-		FailureReason:   execRes.Reason,
-		Detail:          detailJSON,
+		ActionID:             claimed.ActionID,
+		OwnerToken:           ownerToken,
+		ExpectedVersion:      claimed.Version,
+		Outcome:              execRes.Outcome,
+		FailureReason:        execRes.Reason,
+		Detail:               detailJSON,
+		AdvanceIncidentState: e.cfg.AdvanceIncidentState,
+		VerificationConfig:   e.cfg.VerificationConfig,
 	})
 }
