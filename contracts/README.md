@@ -15,6 +15,7 @@ This directory holds explicit, versioned JSON Schema (Draft 2020-12) payloads de
 | [investigation-result.v1.schema.json](investigation-result.v1.schema.json) | Explicit LangGraph investigation outcome (`completed` / `insufficient_evidence` / `failed`, closed `failure_reason` enum, `attempts`, `proposal` iff `completed`). | `agents/investigator/models.py`, `agents/investigator/graph.py` |
 | [investigation-record.v1.schema.json](investigation-record.v1.schema.json) | Durable Go/PostgreSQL investigation revision record (`logical_scope_key` vs `investigation_id`, frozen evidence digest, honest nullable telemetry, proposal strictly separate from `recovery_actions`). | `services/api/internal/investigation`, `services/api/internal/storage/postgres` |
 | [investigation-execute-frozen-request.v1.schema.json](investigation-execute-frozen-request.v1.schema.json) | Two-stage frozen-context execution request (`mode: "execute_frozen"`) carrying exact canonical UTF-8 `frozen_context_json` so Python never re-fetches mutable evidence after digest calculation. | `agents/investigator/app.py`, `services/api/internal/investigatorclient` |
+| [recovery-policy-decision.v1.schema.json](recovery-policy-decision.v1.schema.json) | Deterministic recovery policy verdict (`ALLOW` / `DENY` / `REQUIRE_APPROVAL`, closed reason codes, `is_execution_authorization: false` — standalone decisions never authorize execution directly). | `services/api/internal/policy` |
 
 ## Contract Boundaries & Versioning
 

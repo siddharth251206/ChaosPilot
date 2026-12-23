@@ -77,10 +77,10 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 **Objective:** Close the autonomous loop safely with deterministic Go policy enforcement, bounded recovery execution, post-action verification, and reliability reporting.
 
 * [ ] Implement deterministic Go Policy Engine (`services/`):
-  * Action allowlist & target validation
-  * Per-service cooldown & rate limiting
-  * Blast-radius guard
-  * Confidence threshold & `dry-run` vs. `auto-execute` modes
+  * Action allowlist & target validation *(Phase 9.1 pure evaluator implemented, reviewed & checkpointed in `services/api/internal/policy`, `contracts/recovery-policy-decision.v1.schema.json`, `ADR-033`; disabled by default.)*
+  * Per-service cooldown & rate limiting *(Pure checks implemented in `internal/policy`; persistent DB reservation deferred to Phase 9.2.)*
+  * Blast-radius guard *(Pure check implemented in `internal/policy`; transactional enforcement deferred to Phase 9.2.)*
+  * Confidence threshold & `dry-run` vs. `auto-execute` modes *(Explicitly refuses LLM `confidence.score` as sufficient authorization; uses `ALLOW`/`DENY`/`REQUIRE_APPROVAL` with `is_execution_authorization: false`.)*
 * [ ] Implement bounded recovery actuators for the sample workload (e.g., enable circuit breaker/fallback mode, restart unhealthy container/process, reset fault toggle in controlled test scenarios).
 * [ ] Implement post-recovery SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`).
 * [ ] Implement reliability summary endpoint/report (TTD, time to diagnose, TTR/MTTR, policy accept/reject counts).

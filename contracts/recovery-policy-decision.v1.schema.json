@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chaospilot.local/contracts/recovery-policy-decision.v1.schema.json",
+  "title": "ChaosPilot Recovery Policy Decision v1.0",
+  "description": "Deterministic, versioned output contract of the pure Go recovery policy evaluator. A standalone policy decision NEVER authorizes or executes recovery directly (is_execution_authorization is always false); future transactional authorization must recheck current state, reserve cooldown capacity, and prevent concurrent execution atomically.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "policy_version",
+    "decision_id",
+    "outcome",
+    "incident_id",
+    "opening_event_id",
+    "investigation_id",
+    "snapshot_id",
+    "evidence_content_digest",
+    "evaluated_action",
+    "reasons",
+    "evaluated_at",
+    "approval_present",
+    "is_execution_authorization",
+    "trusted_inputs_note"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "policy_version": { "const": "policy-v1.0" },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^pdec-[0-9a-f]{64}$"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["ALLOW", "DENY", "REQUIRE_APPROVAL"]
+    },
+    "incident_id": { "type": "string" },
+    "opening_event_id": { "type": "string" },
+    "investigation_id": { "type": "string" },
+    "snapshot_id": { "type": "string" },
+    "evidence_content_digest": { "type": "string" },
+    "evaluated_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_type", "action_category", "target_component"],
+      "properties": {
+        "action_type": { "type": "string" },
+        "action_category": {
+          "type": "string",
+          "enum": ["diagnostic_only", "executable_recovery", "unknown"]
+        },
+        "target_component": { "type": "string" }
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "detail"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "recovery_disabled",
+              "unsupported_action",
+              "diagnostic_action_not_executable",
+              "target_not_allowlisted",
+              "investigation_not_completed",
+              "malformed_proposal",
+              "missing_or_invalid_evidence",
+              "stale_investigation",
+              "stale_telemetry",
+              "stale_incident_state",
+              "anomaly_already_cleared",
+              "insufficient_trusted_evidence",
+              "cooldown_exceeded",
+              "rate_limit_exceeded",
+              "blast_radius_exceeded",
+              "conflicting_active_action",
+              "operator_approval_required",
+              "policy_checks_passed"
+            ]
+          },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 512 }
+        }
+      }
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approval_present": { "type": "boolean" },
+    "is_execution_authorization": {
+      "const": false,
+      "description": "Always false for standalone policy evaluation; atomic transactional execution authorization belongs to a future persisted phase."
+    },
+    "trusted_inputs_note": { "type": "string", "minLength": 1 }
+  }
+}
