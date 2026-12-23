@@ -1,0 +1,3 @@
+=== RUN   TestLiveAutoDispatchFoundationSuite
+--- PASS: TestLiveAutoDispatchFoundationSuite (0.42s)
+PASS

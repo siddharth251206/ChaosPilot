@@ -59,7 +59,8 @@ type IncidentRepository interface {
 
 // Repository implements IncidentRepository backed by PostgreSQL via pgxpool.
 type Repository struct {
-	db *DB
+	db          *DB
+	dispatchCfg AutoDispatchEnqueueConfig
 }
 
 // NewRepository constructs a Repository using an initialized DB pool.
@@ -150,6 +151,10 @@ func (r *Repository) CreateIncident(ctx context.Context, incidentID string, trig
 			}
 		}
 		return incident.Incident{}, false, classifyError("insert opening audit event", err)
+	}
+
+	if err := r.enqueueDispatchJobTx(opCtx, tx, inc.IncidentID, trigger); err != nil {
+		return incident.Incident{}, false, err
 	}
 
 	if err := tx.Commit(opCtx); err != nil {
@@ -278,6 +283,10 @@ func (r *Repository) AttachAnomaly(ctx context.Context, incidentID string, expec
 	}
 	if tag.RowsAffected() != 1 {
 		return incident.Incident{}, false, ErrStaleVersion
+	}
+
+	if err := r.enqueueDispatchJobTx(opCtx, tx, incidentID, ev); err != nil {
+		return incident.Incident{}, false, err
 	}
 
 	updated, err := r.loadIncident(opCtx, tx, incidentID, false)

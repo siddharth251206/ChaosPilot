@@ -1,0 +1,30 @@
+    rolname     | rolsuper | rolinherit | rolcreaterole | rolcreatedb | rolcanlogin | rolreplication | rolbypassrls
+----------------+----------+------------+---------------+-------------+-------------+----------------+--------------
+ chaospilot_app | f        | t          | f             | f           | t           | f              | f
+(1 row)
+
+  database  | can_connect | db_create | schema_usage | schema_create
+------------+-------------+-----------+--------------+---------------
+ chaospilot | t           | f         | t            | f
+(1 row)
+
+               tbl               | sel | ins | upd | del | trunc
+---------------------------------+-----+-----+-----+-----+-------
+ incident_anomalies              | t   | t   | t   | f   | f
+ incident_events                 | t   | t   | f   | f   | f
+ incident_investigations         | t   | t   | t   | f   | f
+ incidents                       | t   | t   | t   | f   | f
+ investigation_dispatch_budget   | t   | t   | t   | f   | f
+ investigation_dispatch_jobs     | t   | t   | t   | f   | f
+ investigation_service_cooldowns | t   | t   | t   | f   | f
+ schema_migrations               | f   | f   | f   | f   | f
+(8 rows)
+
+ seq_usage | seq_select | seq_update
+-----------+------------+------------
+ t         | t          | f
+(1 row)
+
+ grantee | privilege_type | table_name
+---------+----------------+------------
+(0 rows)

@@ -104,6 +104,20 @@ var (
 		"version":                 true,
 		"authorization_reason":    true,
 	}
+	allowedDispatchPayloadFields = map[string]bool{
+		"job_id":                  true,
+		"incident_id":             true,
+		"opening_event_id":        true,
+		"service":                 true,
+		"rule_id":                 true,
+		"status":                  true,
+		"reason":                  true,
+		"investigation_id":        true,
+		"reserved_model_attempts": true,
+		"consumed_model_attempts": true,
+		"occurred_at":             true,
+		"version":                 true,
+	}
 )
 
 func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
@@ -323,6 +337,9 @@ func sanitizeAuditPayload(eventType string, raw json.RawMessage) json.RawMessage
 		"investigation_insufficient_evidence", "investigation_failed",
 		"investigation_timed_out", "investigation_uncertain":
 		allowed = allowedInvestigationPayloadFields
+	case "dispatch_enqueued", "dispatch_suppressed", "dispatch_claimed",
+		"dispatch_dispatched", "dispatch_failed", "dispatch_uncertain":
+		allowed = allowedDispatchPayloadFields
 	default:
 		return json.RawMessage(`{}`)
 	}

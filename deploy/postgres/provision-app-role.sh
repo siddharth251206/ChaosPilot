@@ -99,7 +99,7 @@ SELECT t.tbl,
        has_table_privilege(:'role', 'public.' || t.tbl, 'UPDATE')   AS upd,
        has_table_privilege(:'role', 'public.' || t.tbl, 'DELETE')   AS del,
        has_table_privilege(:'role', 'public.' || t.tbl, 'TRUNCATE') AS trunc
-  FROM (VALUES ('incidents'), ('incident_anomalies'), ('incident_events'), ('incident_investigations'), ('schema_migrations')) AS t(tbl)
+  FROM (VALUES ('incidents'), ('incident_anomalies'), ('incident_events'), ('incident_investigations'), ('investigation_dispatch_jobs'), ('investigation_dispatch_budget'), ('investigation_service_cooldowns'), ('schema_migrations')) AS t(tbl)
  WHERE to_regclass('public.' || t.tbl) IS NOT NULL
  ORDER BY t.tbl;
 
@@ -159,6 +159,11 @@ SELECT CASE WHEN to_regclass('public.incident_investigations') IS NOT NULL
     THEN format('REVOKE ALL ON TABLE incident_investigations FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE incident_investigations TO %I', :'app_role', :'app_role')
     ELSE 'SELECT 1'
 END \gexec
+-- Dispatch queue/budget/cooldown tables (additive migration 0004; no DELETE/TRUNCATE/DDL).
+SELECT CASE WHEN to_regclass('public.investigation_dispatch_jobs') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE investigation_dispatch_jobs, investigation_dispatch_budget, investigation_service_cooldowns FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE investigation_dispatch_jobs, investigation_dispatch_budget, investigation_service_cooldowns TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
 SELECT format('GRANT SELECT, INSERT ON TABLE incident_events TO %I', :'app_role') \gexec
 SELECT format('GRANT USAGE, SELECT ON SEQUENCE incident_anomalies_id_seq TO %I', :'app_role') \gexec
 SQL
@@ -207,6 +212,11 @@ SELECT format('GRANT SELECT, INSERT, UPDATE ON TABLE incident_anomalies TO %I', 
 -- incident_investigations stores durable investigation revisions & telemetry (no DELETE/TRUNCATE/DDL).
 SELECT CASE WHEN to_regclass('public.incident_investigations') IS NOT NULL
     THEN format('REVOKE ALL ON TABLE incident_investigations FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE incident_investigations TO %I', :'app_role', :'app_role')
+    ELSE 'SELECT 1'
+END \gexec
+-- Dispatch queue/budget/cooldown tables (additive migration 0004; no DELETE/TRUNCATE/DDL).
+SELECT CASE WHEN to_regclass('public.investigation_dispatch_jobs') IS NOT NULL
+    THEN format('REVOKE ALL ON TABLE investigation_dispatch_jobs, investigation_dispatch_budget, investigation_service_cooldowns FROM PUBLIC, %I; GRANT SELECT, INSERT, UPDATE ON TABLE investigation_dispatch_jobs, investigation_dispatch_budget, investigation_service_cooldowns TO %I', :'app_role', :'app_role')
     ELSE 'SELECT 1'
 END \gexec
 -- incident_events is append-only for the application role (no UPDATE/DELETE/TRUNCATE).

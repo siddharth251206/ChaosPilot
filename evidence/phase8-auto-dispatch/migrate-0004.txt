@@ -1,0 +1,85 @@
+ pg_advisory_lock
+------------------
+
+(1 row)
+
+CREATE TABLE
+NOTICE:  APPLY 0001 (0001_initial_incident_schema.sql)
+DO
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+INSERT 0 1
+COMMIT
+NOTICE:  APPLY 0002 (0002_incident_read_pagination_indexes.sql)
+DO
+BEGIN
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+INSERT 0 1
+COMMIT
+NOTICE:  APPLY 0003 (0003_incident_investigations.sql)
+DO
+BEGIN
+ALTER TABLE
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+INSERT 0 1
+COMMIT
+DO
+NOTICE:  APPLY 0004 (0004_investigation_dispatch_jobs.sql)
+BEGIN
+CREATE TABLE
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE INDEX
+CREATE TABLE
+CREATE TABLE
+INSERT 0 1
+COMMIT
+ pg_advisory_unlock
+--------------------
+ t
+(1 row)
+
+Migrations up to date (4 file(s) checked).
+ pg_advisory_lock
+------------------
+
+(1 row)
+
+NOTICE:  relation "schema_migrations" already exists, skipping
+CREATE TABLE
+NOTICE:  SKIP 0001 (0001_initial_incident_schema.sql)
+DO
+NOTICE:  SKIP 0002 (0002_incident_read_pagination_indexes.sql)
+DO
+DO
+NOTICE:  SKIP 0003 (0003_incident_investigations.sql)
+DO
+NOTICE:  SKIP 0004 (0004_investigation_dispatch_jobs.sql)
+ pg_advisory_unlock
+--------------------
+ t
+(1 row)
+
+Migrations up to date (4 file(s) checked).
+APPLIED           0001  0001_initial_incident_schema.sql  (2026-12-21 14:03:09.733949+00)
+APPLIED           0002  0002_incident_read_pagination_indexes.sql  (2026-12-21 14:03:09.871839+00)
+APPLIED           0003  0003_incident_investigations.sql  (2026-12-21 14:03:09.901716+00)
+APPLIED           0004  0004_investigation_dispatch_jobs.sql  (2026-12-21 14:03:09.993739+00)

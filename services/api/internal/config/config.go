@@ -48,6 +48,14 @@ const (
 	DefaultInvestigatorMaxOutputTokens = 2048
 	DefaultInvestigatorTemperature     = 0.0
 	DefaultInvestigatorMaxSamples      = 25
+	DefaultAutoDispatchEnabled         = false
+	DefaultAutoDispatchWorkers         = 1
+	DefaultAutoDispatchMaxQueueDepth   = 16
+	DefaultAutoDispatchPollInterval    = 1 * time.Second
+	DefaultAutoDispatchCorrelationWin  = 60 * time.Second
+	DefaultAutoDispatchServiceCooldown = 5 * time.Minute
+	DefaultAutoDispatchGlobalBudget    = 10
+	DefaultAutoDispatchLeaseDuration   = 85 * time.Second
 )
 
 // Config holds immutable runtime configuration for the ChaosPilot API service.
@@ -93,6 +101,14 @@ type Config struct {
 	InvestigatorMaxOutputTokens int
 	InvestigatorTemperature     float64
 	InvestigatorMaxSamples      int
+	AutoDispatchEnabled         bool
+	AutoDispatchWorkers         int
+	AutoDispatchMaxQueueDepth   int
+	AutoDispatchPollInterval    time.Duration
+	AutoDispatchCorrelationWin  time.Duration
+	AutoDispatchServiceCooldown time.Duration
+	AutoDispatchGlobalBudget    int
+	AutoDispatchLeaseDuration   time.Duration
 }
 
 // Load reads service configuration from process environment variables.
@@ -145,6 +161,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		InvestigatorMaxOutputTokens: DefaultInvestigatorMaxOutputTokens,
 		InvestigatorTemperature:     DefaultInvestigatorTemperature,
 		InvestigatorMaxSamples:      DefaultInvestigatorMaxSamples,
+		AutoDispatchEnabled:         DefaultAutoDispatchEnabled,
+		AutoDispatchWorkers:         DefaultAutoDispatchWorkers,
+		AutoDispatchMaxQueueDepth:   DefaultAutoDispatchMaxQueueDepth,
+		AutoDispatchPollInterval:    DefaultAutoDispatchPollInterval,
+		AutoDispatchCorrelationWin:  DefaultAutoDispatchCorrelationWin,
+		AutoDispatchServiceCooldown: DefaultAutoDispatchServiceCooldown,
+		AutoDispatchGlobalBudget:    DefaultAutoDispatchGlobalBudget,
+		AutoDispatchLeaseDuration:   DefaultAutoDispatchLeaseDuration,
 	}
 
 	if val, ok := lookup("CHAOSPILOT_LISTEN_ADDR"); ok {
@@ -359,6 +383,51 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 		if cfg.InvestigatorLeaseDuration <= cfg.InvestigatorTimeout {
 			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_LEASE_DURATION (%s) must be strictly greater than CHAOSPILOT_INVESTIGATOR_TIMEOUT (%s)", cfg.InvestigatorLeaseDuration, cfg.InvestigatorTimeout)
+		}
+	}
+
+	if val, ok := lookup("CHAOSPILOT_AUTO_DISPATCH_ENABLED"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(val))
+		if err != nil {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_AUTO_DISPATCH_ENABLED %q: %w", val, err)
+		}
+		cfg.AutoDispatchEnabled = b
+	}
+	if err := parsePositiveInt(lookup, "CHAOSPILOT_AUTO_DISPATCH_WORKERS", &cfg.AutoDispatchWorkers); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveInt(lookup, "CHAOSPILOT_AUTO_DISPATCH_MAX_QUEUE_DEPTH", &cfg.AutoDispatchMaxQueueDepth); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_AUTO_DISPATCH_POLL_INTERVAL", &cfg.AutoDispatchPollInterval); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_AUTO_DISPATCH_CORRELATION_WINDOW", &cfg.AutoDispatchCorrelationWin); err != nil {
+		return Config{}, err
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_AUTO_DISPATCH_SERVICE_COOLDOWN", &cfg.AutoDispatchServiceCooldown); err != nil {
+		return Config{}, err
+	}
+	if val, ok := lookup("CHAOSPILOT_AUTO_DISPATCH_GLOBAL_MODEL_BUDGET"); ok {
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if err != nil || n < 0 {
+			return Config{}, fmt.Errorf("invalid CHAOSPILOT_AUTO_DISPATCH_GLOBAL_MODEL_BUDGET %q: must be an integer >= 0", val)
+		}
+		cfg.AutoDispatchGlobalBudget = n
+	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION", &cfg.AutoDispatchLeaseDuration); err != nil {
+		return Config{}, err
+	}
+	if cfg.AutoDispatchEnabled {
+		if !cfg.InvestigatorEnabled {
+			return Config{}, fmt.Errorf("CHAOSPILOT_AUTO_DISPATCH_ENABLED requires CHAOSPILOT_INVESTIGATOR_ENABLED=true")
+		}
+		if cfg.AutoDispatchWorkers > 4 {
+			return Config{}, fmt.Errorf("CHAOSPILOT_AUTO_DISPATCH_WORKERS must be 1..4, got %d", cfg.AutoDispatchWorkers)
+		}
+		minDispatchLease := 2*cfg.InvestigatorTimeout + 10*time.Second
+		if cfg.AutoDispatchLeaseDuration < minDispatchLease {
+			return Config{}, fmt.Errorf("CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION (%s) must be >= %s (2 * investigator timeout + 10s for prepare, execute, and finalize)", cfg.AutoDispatchLeaseDuration, minDispatchLease)
 		}
 	}
 

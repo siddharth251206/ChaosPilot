@@ -258,14 +258,19 @@ async def test_graph_provider_error_timeout_oversized_and_recursion_budget() -> 
         ).run(EXP013_RAW["incident_id"], EXP013_RAW["opening_event_id"])
         assert res_to.status == "failed" and res_to.failure_reason == "timeout"
 
-        # Overall deadline timeout.
+        # Overall deadline timeout (generous 0.25s window so fetch+prepare reliably complete
+        # even under heavy parallel CPU load before the 5s provider sleep hits the graph deadline).
+        entered = asyncio.Event()
+
         async def slow(r: ModelRequest) -> str:
-            await asyncio.sleep(0.3)
+            entered.set()
+            await asyncio.sleep(5.0)
             return _valid_proposal_json(r, EXP013_RAW)
 
         res_dead = await InvestigationWorkflow(
-            client, ScriptedProvider(slow), limits=GraphLimits(overall_timeout_seconds=0.05)
+            client, ScriptedProvider(slow), limits=GraphLimits(overall_timeout_seconds=0.25)
         ).run(EXP013_RAW["incident_id"], EXP013_RAW["opening_event_id"])
+        assert entered.is_set(), "graph deadline fired before entering generate_proposal"
         assert res_dead.status == "failed" and res_dead.failure_reason == "timeout"
         assert res_dead.attempts.evidence_fetches == 1
         assert res_dead.attempts.model_attempts == 1

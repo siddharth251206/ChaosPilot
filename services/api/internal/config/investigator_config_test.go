@@ -46,8 +46,28 @@ func TestInvestigatorConfigValidation(t *testing.T) {
 	}
 
 	// Disabled default passes without model or persistence.
-	if cfg, err := LoadFrom(lookup(map[string]string{})); err != nil || cfg.InvestigatorEnabled {
-		t.Fatalf("default config should disable investigator cleanly: enabled=%v err=%v", cfg.InvestigatorEnabled, err)
+	if cfg, err := LoadFrom(lookup(map[string]string{})); err != nil || cfg.InvestigatorEnabled || cfg.AutoDispatchEnabled {
+		t.Fatalf("default config should disable investigator and auto-dispatch cleanly: inv=%v disp=%v err=%v", cfg.InvestigatorEnabled, cfg.AutoDispatchEnabled, err)
+	}
+
+	// Auto-dispatch requires investigator enabled and lease >= 2*timeout + 10s (80s for 35s timeout).
+	noInvDisp := map[string]string{"CHAOSPILOT_AUTO_DISPATCH_ENABLED": "true"}
+	if _, err := LoadFrom(lookup(noInvDisp)); err == nil {
+		t.Fatal("expected error when auto-dispatch enabled without investigator")
+	}
+	for _, shortLease := range []string{"35s", "55s", "79s"} {
+		badDispLease := copyMap(base)
+		badDispLease["CHAOSPILOT_AUTO_DISPATCH_ENABLED"] = "true"
+		badDispLease["CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION"] = shortLease
+		if _, err := LoadFrom(lookup(badDispLease)); err == nil {
+			t.Fatalf("expected error when auto-dispatch lease (%s) < 2*timeout+10s", shortLease)
+		}
+	}
+	goodDisp := copyMap(base)
+	goodDisp["CHAOSPILOT_AUTO_DISPATCH_ENABLED"] = "true"
+	goodDisp["CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION"] = "85s"
+	if cfg, err := LoadFrom(lookup(goodDisp)); err != nil || !cfg.AutoDispatchEnabled {
+		t.Fatalf("valid auto-dispatch config failed: %v", err)
 	}
 }
 

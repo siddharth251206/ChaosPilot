@@ -12,6 +12,7 @@ import (
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/config"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/coordinator"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/detection"
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/dispatcher"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/evidence"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigation"
 	"github.com/siddharth251206/ChaosPilot/services/api/internal/investigator"
@@ -61,6 +62,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 		"monitor_enabled", cfg.MonitorEnabled,
 		"incident_persistence_enabled", cfg.IncidentPersistenceEnabled,
 		"investigator_enabled", cfg.InvestigatorEnabled,
+		"auto_dispatch_enabled", cfg.AutoDispatchEnabled,
 	)
 
 	var (
@@ -72,6 +74,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 		invClient        *investigatorclient.Client
 		triggerTimeout   time.Duration
 		monDone          chan struct{}
+		dispatchDone     chan struct{}
 	)
 	if cfg.MonitorEnabled {
 		promClient, err = prometheus.New(cfg.PrometheusBaseURL, cfg.PrometheusTimeout)
@@ -210,6 +213,50 @@ func run(ctx context.Context, logOut io.Writer) error {
 					"configured_model", cfg.InvestigatorModel,
 					"prompt_version", cfg.InvestigatorPromptVersion,
 				)
+
+				if cfg.AutoDispatchEnabled {
+					// Fail closed on startup if migration 0004 or app-role grants are missing,
+					// before enabling transactional outbox enqueue inside anomaly persistence.
+					if err := repo.VerifyDispatchSchema(ctx); err != nil {
+						pgDB.Close()
+						return fmt.Errorf("verify auto-dispatch schema (apply migration 0004 and grants first): %w", err)
+					}
+					if err := repo.SetAutoDispatchPolicy(postgres.AutoDispatchEnqueueConfig{
+						Enabled:           true,
+						MaxQueueDepth:     cfg.AutoDispatchMaxQueueDepth,
+						CorrelationWindow: cfg.AutoDispatchCorrelationWin,
+					}); err != nil {
+						pgDB.Close()
+						return fmt.Errorf("configure auto-dispatch policy: %w", err)
+					}
+					disp, err := dispatcher.New(repo, orch, dispatcher.Config{
+						Workers:          cfg.AutoDispatchWorkers,
+						PollInterval:     cfg.AutoDispatchPollInterval,
+						BudgetKey:        postgres.GlobalBudgetKey,
+						MaxModelCalls:    cfg.AutoDispatchGlobalBudget,
+						MaxModelAttempts: cfg.InvestigatorMaxModelAttempt,
+						ServiceCooldown:  cfg.AutoDispatchServiceCooldown,
+						ExecutionTimeout: cfg.InvestigatorTimeout,
+						LeaseDuration:    cfg.AutoDispatchLeaseDuration,
+						OnReconcile: func(rCtx context.Context) {
+							if rec, recErr := orch.ReconcileExpiredLeases(rCtx, 50); recErr != nil && rCtx.Err() == nil {
+								logger.Warn("periodic investigation lease reconciliation failed", "error", recErr.Error())
+							} else if len(rec) > 0 {
+								logger.Warn("reconciled expired investigation leases to UNCERTAIN", "count", len(rec))
+							}
+						},
+						Logger: logger,
+					})
+					if err != nil {
+						pgDB.Close()
+						return fmt.Errorf("create automatic investigation dispatcher: %w", err)
+					}
+					dispatchDone = make(chan struct{})
+					go func() {
+						defer close(dispatchDone)
+						_ = disp.Run(ctx)
+					}()
+				}
 			}
 		}
 
@@ -258,7 +305,17 @@ func run(ctx context.Context, logOut io.Writer) error {
 		}
 	}
 
-	// Close PostgreSQL pool only after the monitoring loop has stopped.
+	if dispatchDone != nil {
+		waitCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer cancel()
+		select {
+		case <-dispatchDone:
+		case <-waitCtx.Done():
+			logger.Warn("automatic investigation dispatcher did not stop before shutdown timeout")
+		}
+	}
+
+	// Close PostgreSQL pool only after the monitoring loop and dispatcher have stopped.
 	if pgDB != nil {
 		pgDB.Close()
 		logger.Info("incident persistence pool closed")

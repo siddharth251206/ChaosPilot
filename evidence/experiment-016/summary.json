@@ -1,0 +1,77 @@
+{
+  "experiment_id": "experiment-016",
+  "date_utc": "2026-12-21",
+  "verified_after_restart_utc": "2026-12-23",
+  "outcome": "automatic_dispatch_and_cooldown_suppression_verified_upstream_gemini_http_503_uncertain",
+  "successful_automatic_rca": false,
+  "autonomous_remediation": false,
+  "automatic_retries": 0,
+  "missing_raw_artifacts": [
+    "/tmp/exp016/ directory absent on 2026-12-23 (cleared across host/WSL restart)",
+    "exact manual fault injection and removal timestamps unavailable",
+    "raw traffic generator log/summary unavailable",
+    "exact operator budget-adjustment transcript unavailable (DB confirms max_model_calls=4, reserved_calls=0, consumed_calls=4)"
+  ],
+  "ids": {
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "exp016_opening_event_id": "anom-10a34f9914d30188cdc3678d6e35318032197a239e4406033cdea704ffb43982",
+    "exp016_clearing_event_id": "anom-0bd5f7a9b2d3e10573038f8db1c754c41660b3840bdb2c074415962d64a20276",
+    "exp016_job_id": "job-9f8cb879dfbc195faae78af9e1ac83f6",
+    "exp016_investigation_id": "inv-48e0cefbba4152155be5f701f5f91086",
+    "exp016_snapshot_id": "evid-248804ecb6145e0cdae68bf44453b674f9715a397ca1fc6f704b0f6394527244",
+    "exp016_evidence_content_digest": "sha256:d2a77f762471b6237d06fdede101429801151f6e24004cec13faae3686923697",
+    "suppressed_opening_event_id": "anom-55cccab065d6ba78d7ff72ee62d1d10ee056ae2a0499b19ca99783571d9b5d72",
+    "suppressed_job_id": "job-0d1cad5135d88c220d154537627512b6"
+  },
+  "timestamps": {
+    "exp016_anomaly_opened_at": "2026-12-21T15:02:47.647340Z",
+    "exp016_job_enqueued_at": "2026-12-21T15:02:47.697298Z",
+    "exp016_job_claimed_at": "2026-12-21T15:02:48.627226Z",
+    "exp016_cooldown_until": "2026-12-21T15:07:48.627226Z",
+    "exp016_prepare_logged_at": "2026-12-21T15:02:48.726Z",
+    "exp016_inv_requested_at": "2026-12-21T15:02:48.763690Z",
+    "exp016_inv_started_at": "2026-12-21T15:02:48.774847Z",
+    "gemini_http_503_logged_at": "2026-12-21T15:02:52.073Z",
+    "exp016_inv_completed_at": "2026-12-21T15:02:52.086192Z",
+    "exp016_job_completed_at": "2026-12-21T15:02:52.099966Z",
+    "exp016_anomaly_cleared_at": "2026-12-21T15:03:42.863046Z",
+    "suppressed_anomaly_opened_at": "2026-12-21T15:04:28.085327Z",
+    "suppressed_job_enqueued_at": "2026-12-21T15:04:28.115153Z",
+    "suppressed_job_completed_at": "2026-12-21T15:04:29.064384Z",
+    "dec23_api_restart_reconcile_at": "2026-12-23T15:16:40.657832Z"
+  },
+  "derived_timings": {
+    "enqueue_overhead_after_confirm_ms": 49.958,
+    "queue_wait_time_ms": 929.928,
+    "prepare_duration_ms": 136.464,
+    "inv_wall_duration_ms": 3311.345,
+    "inv_reported_duration_ms": 3299.27,
+    "dispatch_to_uncertain_completion_ms": 4402.668,
+    "cooldown_suppression_delta_after_claim_s": 99.458
+  },
+  "budget_after": {
+    "budget_key": "global",
+    "max_model_calls": 4,
+    "reserved_calls": 0,
+    "consumed_calls": 4
+  },
+  "totals_after_dec23_restart": {
+    "total_investigations": 5,
+    "completed_investigations": 2,
+    "uncertain_investigations": 3,
+    "total_dispatch_jobs": 3,
+    "uncertain_dispatch_jobs": 2,
+    "suppressed_dispatch_jobs": 1,
+    "incident_status": "OPEN",
+    "incident_version": 11,
+    "active_episodes_restored_on_dec23_start": 1,
+    "toxiproxy_enabled": true,
+    "toxiproxy_toxics": 0
+  },
+  "prometheus_peak_finite_p95_s": {
+    "order_service": 1.475,
+    "dependency_payment_service": 1.475,
+    "payment_service": 0.00095,
+    "order_5xx_ratio_series": 0
+  }
+}

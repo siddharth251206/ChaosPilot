@@ -1,0 +1,73 @@
+{
+  "experiment_id": "experiment-015",
+  "date_utc": "2026-12-21",
+  "fault": "1000 ms downstream latency (Toxiproxy payment-service, jitter=0, toxicity=1.0)",
+  "outcome": "automatic_dispatch_verified_upstream_gemini_http_503_uncertain",
+  "successful_rca": false,
+  "autonomous_remediation": false,
+  "automatic_retries": 0,
+  "timestamps": {
+    "fault_injection_started_at": "2026-12-21T14:29:38.741854752Z",
+    "fault_injection_completed_at": "2026-12-21T14:29:38.833569109Z",
+    "anomaly_confirmed_at": "2026-12-21T14:29:58.760268Z",
+    "job_enqueued_at": "2026-12-21T14:29:58.813860Z",
+    "job_claimed_at": "2026-12-21T14:29:59.745763Z",
+    "inv_requested_at": "2026-12-21T14:30:00.013528Z",
+    "inv_started_at": "2026-12-21T14:30:00.025462Z",
+    "gemini_http_503_logged_at": "2026-12-21T14:30:02.119Z",
+    "inv_completed_at": "2026-12-21T14:30:02.128267Z",
+    "job_completed_at": "2026-12-21T14:30:02.133182Z",
+    "fault_removed_at": "2026-12-21T14:31:48.334572310Z",
+    "anomaly_cleared_at": "2026-12-21T14:32:49.294858Z"
+  },
+  "derived_timings": {
+    "detection_time_from_inject_start_s": 20.018,
+    "detection_time_from_inject_complete_s": 19.927,
+    "enqueue_overhead_after_confirm_ms": 53.592,
+    "queue_wait_time_ms": 931.903,
+    "prepare_duration_ms": 267.765,
+    "inv_wall_duration_ms": 2102.805,
+    "inv_reported_duration_ms": 2092.194,
+    "dispatch_to_uncertain_completion_ms": 3319.322,
+    "fault_to_uncertain_outcome_s": 23.3,
+    "manual_removal_to_clearance_s": 60.96,
+    "fault_duration_s": 129.501
+  },
+  "ids": {
+    "incident_id": "inc-ceecf6d702b7435874fe2769cdadbaa2",
+    "opening_event_id": "anom-8edd411ce3250a4a7ee9759f735b4353a8a801c20a76e797d7cec180f299d9db",
+    "clearing_event_id": "anom-611a269cad2d27d4c8dcf3c14fdc6ab75f2bdc0a07a813e849057a6cc0bdfe9a",
+    "job_id": "job-59332ba51589c7bbc280451911f422a7",
+    "investigation_id": "inv-e5f3421a320453b4729ba4dabcef0ed9",
+    "snapshot_id": "evid-476a99b3eff07b6686faaccf86aea494a6469cf55e61202d7b63a413b66d6f8e",
+    "evidence_content_digest": "sha256:86b87c453ff7fe67f412d5f8e51029d5f8f60b342ed805e300fcf320a28c70e2"
+  },
+  "budget_after": {
+    "budget_key": "global",
+    "max_model_calls": 2,
+    "reserved_calls": 0,
+    "consumed_calls": 2
+  },
+  "cooldown_until_utc": "2026-12-21T14:34:59.745763Z",
+  "traffic": {
+    "total": 509,
+    "http_2xx": 509,
+    "http_5xx": 0,
+    "transport_errors": 0,
+    "elapsed_s": 359.493,
+    "effective_rps": 1.416,
+    "latency_ms_min": 1.57,
+    "latency_ms_avg": 167.75,
+    "latency_ms_max": 1015.83
+  },
+  "prometheus_peak_p95_s": {
+    "order_service": 1.475,
+    "payment_service": 0.002425,
+    "dependency_payment_service": 1.475,
+    "finite_sample_counts": {
+      "order": 79,
+      "payment": 80,
+      "dependency": 79
+    }
+  }
+}

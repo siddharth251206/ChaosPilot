@@ -1,0 +1,7 @@
+Timestamp:  2026-12-23T15:31:26Z
+Endpoint:   http://127.0.0.1:8474
+Proxy:      payment-service
+Enabled:    true
+Listen:     [::]:8666
+Upstream:   payment-service:8082
+Toxics:     0

@@ -1,0 +1,40 @@
+chaospilot-investigator-1  | INFO:     Started server process [1]
+chaospilot-investigator-1  | INFO:     Waiting for application startup.
+chaospilot-investigator-1  | INFO:     Application startup complete.
+chaospilot-investigator-1  | INFO:     Uvicorn running on http://0.0.0.0:8090 (Press CTRL+C to quit)
+chaospilot-investigator-1  | 2026-12-21 13:40:46,111 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6 "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:55014 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 13:40:52,679 INFO httpx HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:55014 - "POST /api/v1/investigations/execute-frozen HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 13:41:05,476 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-c75ed54ecbdec1c887252da0d199705413dbbd8fdc06e4d618d4e7184283bec6 "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:54478 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 13:43:05,383 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83 "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:48632 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 13:43:07,895 INFO httpx HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 503 Service Unavailable"
+chaospilot-investigator-1  | INFO:     172.19.0.8:48632 - "POST /api/v1/investigations/execute-frozen HTTP/1.1" 503 Service Unavailable
+chaospilot-investigator-1  | 2026-12-21 13:50:58,628 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83 "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:38444 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 13:52:16,750 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-5b1daa16cc40427e342ee95525e620edac264a5df1475ac34d084637e4d80e83 "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:60732 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 13:52:24,080 INFO httpx HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:60732 - "POST /api/v1/investigations/execute-frozen HTTP/1.1" 200 OK
+chaospilot-investigator-1  | INFO:     Shutting down
+chaospilot-investigator-1  | INFO:     Waiting for application shutdown.
+chaospilot-investigator-1  | INFO:     Application shutdown complete.
+chaospilot-investigator-1  | INFO:     Finished server process [1]
+chaospilot-investigator-1  | INFO:     Started server process [1]
+chaospilot-investigator-1  | INFO:     Waiting for application startup.
+chaospilot-investigator-1  | INFO:     Application startup complete.
+chaospilot-investigator-1  | INFO:     Uvicorn running on http://0.0.0.0:8090 (Press CTRL+C to quit)
+chaospilot-investigator-1  | 2026-12-21 14:29:59,972 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-8edd411ce3250a4a7ee9759f735b4353a8a801c20a76e797d7cec180f299d9db "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:47604 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 14:30:02,119 INFO httpx HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 503 Service Unavailable"
+chaospilot-investigator-1  | INFO:     172.19.0.8:47604 - "POST /api/v1/investigations/execute-frozen HTTP/1.1" 503 Service Unavailable
+chaospilot-investigator-1  | 2026-12-21 15:02:48,726 INFO httpx HTTP Request: GET http://chaospilot-api:8080/api/v1/incidents/inc-ceecf6d702b7435874fe2769cdadbaa2/evidence?opening_event_id=anom-10a34f9914d30188cdc3678d6e35318032197a239e4406033cdea704ffb43982 "HTTP/1.1 200 OK"
+chaospilot-investigator-1  | INFO:     172.19.0.8:35134 - "POST /api/v1/investigations/prepare HTTP/1.1" 200 OK
+chaospilot-investigator-1  | 2026-12-21 15:02:52,073 INFO httpx HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 503 Service Unavailable"
+chaospilot-investigator-1  | INFO:     172.19.0.8:35134 - "POST /api/v1/investigations/execute-frozen HTTP/1.1" 503 Service Unavailable
+chaospilot-investigator-1  | INFO:     Started server process [1]
+chaospilot-investigator-1  | INFO:     Waiting for application startup.
+chaospilot-investigator-1  | INFO:     Application startup complete.
+chaospilot-investigator-1  | INFO:     Uvicorn running on http://0.0.0.0:8090 (Press CTRL+C to quit)
