@@ -757,3 +757,29 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
 * **Trade-offs & Consequences:**
   * Serializing on `recovery_global_guard` `'global'` intentionally trades horizontal write throughput across recovery authorizations for zero deadlocks and strict global blast-radius correctness (appropriate for rare, high-stakes MVP control-plane mutations).
 * **Revisit Trigger:** When implementing the first bounded, opt-in recovery actuator and post-action SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`).
+
+---
+
+## ADR-035: Bounded Recovery Executor & Opt-In Toxiproxy Lab Actuator (Phase 9.3)
+
+* **Status:** Accepted (Phase 9.3 Checkpointed Locally; Disabled by Default; Main DB Untouched)
+* **Date:** 2026-12-23
+* **Context:** Phase 9.2 (`2203c0d`, `ADR-034`, `EV-042`) delivered durable transactional authorization and guard reservations. Because ChaosPilot's demonstrated network faults are injected via Toxiproxy (`payment-service` proxy, managed toxic `chaospilot-latency`), restarting a workload container does not necessarily clear a fault. Phase 9.3 adds a bounded executor and one strictly opt-in lab remediation actuator without weakening AI/authorization boundaries or prematurely marking incidents `RESOLVED`.
+* **Decision:**
+  * **Separate typed lab action & explicit provenance (`0006_recovery_execution_and_lab_action.sql`):** Added `remove_managed_latency_toxic` (`action_category: "lab_remediation"`) and `candidate_origin` (`ai_proposal` vs. `lab_operator_candidate`), plus `lab_expected_toxic_spec`, `execution_outcome` (`confirmed_removed`, `already_absent`, `failed`, `uncertain`, `rejected_precheck`), `execution_detail`, and `recovery_verification_status` (`NOT_APPLICABLE`, `PENDING_VERIFICATION`, `VERIFIED_RECOVERED`, `VERIFICATION_FAILED`).
+  * **AI boundary strictly preserved:** AI proposals can **never** directly invoke `remove_managed_latency_toxic`, and diagnostic recommendations (e.g., `investigate_dependency`) are **never** rewritten or promoted into mutations. A lab candidate requires `candidate_origin = "lab_operator_candidate"`, fresh independent read-only observation matching the exact managed toxic (`lab_fault_state_mismatch` otherwise), mandatory scope-bound expiring operator approval (even if `RequireApprovalByDefault=false`), and all normal recovery guards.
+  * **Bounded executor (`services/api/internal/executor` + `postgres/recovery_exec.go`):**
+    1. Short DB tx `ClaimRecoveryExecution`: locks `recovery_global_guard` → `incidents` → `incident_anomalies` → `incident_investigations` → `recovery_actions`, rechecks expiry (`clock_timestamp()`), incident/anomaly eligibility, version, and runtime capability, writes `EXECUTING` + `owner_token` + `lease_expires_at` + audit.
+    2. Runs typed handler strictly **outside** any DB transaction with bounded context deadline and **zero blind retries**.
+    3. Short DB tx `FinalizeRecoveryExecution`: enforces `owner_token`, `expected_version`, and unexpired `lease_expires_at` against PG `clock_timestamp()`. Releases `active_blast_radius` on `COMPLETED`/`FAILED`; conservatively **retains** `active_blast_radius` on `UNCERTAIN`.
+    4. `ReconcileExpiredRecoveryLeases` transitions expired `EXECUTING` rows → `UNCERTAIN` without automatically re-executing side effects.
+  * **Controlled Toxiproxy lab actuator (`services/api/internal/actuator`):** Disabled by default (`Enabled: false`); fixed configured base URL (redirects refused); fixed allowlisted proxy (`payment-service`); read-only `InspectManagedLatencyToxic`; `RemoveManagedLatencyToxic` performs read-before-write (rejects disabled proxies and toxic config mismatches, preserves unrelated toxics), at most **one** bounded `DELETE`, and read-after-write verification. `restart_service` and `enable_circuit_breaker` remain unavailable.
+  * **Execution ≠ recovery verification:** Completing `remove_managed_latency_toxic` sets `recovery_actions.status = 'COMPLETED'` and `recovery_verification_status = 'PENDING_VERIFICATION'` — it **never** marks the parent incident `RESOLVED` (deferred to Phase 9.4).
+  * **Explicit limitations:**
+    * DB ownership fencing prevents stale workers from overwriting database state; it does **not** guarantee mathematical exactly-once execution for remote HTTP side effects.
+    * Toxiproxy's HTTP API exposes no ETags/CAS on `DELETE /proxies/{proxy}/toxics/{name}`; read-before-write and read-after-write reduce but cannot eliminate out-of-band concurrent modification races.
+* **Alternatives Considered:**
+  * *Executing Toxiproxy HTTP calls inside a PostgreSQL transaction:* Unsafe (holds locks across slow/hanging network I/O).
+  * *Adding Docker socket access or `restart_service` for Toxiproxy faults:* Violates least privilege and fails to remove proxy-level faults.
+  * *Auto-retrying timed-out `DELETE` calls:* Risks masking concurrent out-of-band mutations and violates zero-blind-retry semantics.
+* **Revisit Trigger:** Phase 9.4 when implementing post-action telemetry verification windows (`VERIFYING` → `RESOLVED` vs. `ESCALATED`) and the controlled live end-to-end experiment.

@@ -29,6 +29,10 @@ var (
 		"restart_service":        true,
 		"enable_circuit_breaker": true,
 	}
+	knownLabActions = map[string]bool{
+		ActionRemoveManagedLatencyToxic: true,
+	}
+	managedToxicNamePattern = regexp.MustCompile(`^chaospilot-[a-zA-Z0-9._-]+$`)
 )
 
 type untrustedProposal struct {
@@ -69,7 +73,8 @@ type untrustedAction struct {
 	Rationale       string `json:"rationale"`
 }
 
-// ClassifyAction distinguishes diagnostic recommendations from known executable recovery actions.
+// ClassifyAction distinguishes diagnostic recommendations, executable recovery actions,
+// and explicit lab remediation actions.
 func ClassifyAction(actionType string) ActionCategory {
 	if diagnosticOnlyActions[actionType] {
 		return CategoryDiagnosticOnly
@@ -77,7 +82,30 @@ func ClassifyAction(actionType string) ActionCategory {
 	if knownExecutableActions[actionType] {
 		return CategoryExecutableRecovery
 	}
+	if knownLabActions[actionType] {
+		return CategoryLabRemediation
+	}
 	return CategoryUnknown
+}
+
+// ValidateLabToxicSpec validates a typed ChaosPilot-managed Toxiproxy latency toxic specification.
+func ValidateLabToxicSpec(spec LabToxicSpec) bool {
+	if !managedToxicNamePattern.MatchString(spec.Name) {
+		return false
+	}
+	if spec.Type != "latency" || spec.Stream != "downstream" {
+		return false
+	}
+	if spec.LatencyMS < 1 || spec.LatencyMS > 30000 {
+		return false
+	}
+	if spec.JitterMS < 0 || spec.JitterMS > 10000 {
+		return false
+	}
+	if math.IsNaN(spec.Toxicity) || math.IsInf(spec.Toxicity, 0) || spec.Toxicity <= 0 || spec.Toxicity > 1 {
+		return false
+	}
+	return true
 }
 
 // Evaluate computes a pure, deterministic, fail-closed recovery policy decision.
@@ -95,25 +123,59 @@ func Evaluate(cfg PolicyConfig, in EvaluationInput) Decision {
 		ActionCategory:  CategoryUnknown,
 		TargetComponent: "",
 	}
+	origin := OriginAIProposal
+	if in.LabCandidate != nil {
+		origin = OriginLabOperatorCandidate
+	}
 
 	// 1. Recovery enabled gate (disabled by default).
 	if !cfg.RecoveryEnabled {
 		addDeny(ReasonRecoveryDisabled, "recovery execution policy is disabled by configuration")
 	}
 
-	// 2. Parse and strictly validate untrusted AI proposal payload.
+	// 2. Parse and strictly validate untrusted AI proposal payload (always verified against scope).
 	prop, propOK := parseUntrustedProposal(in.ProposalJSON)
 	if !propOK {
 		addDeny(ReasonMalformedProposal, "proposal payload failed strict JSON or structural safety validation")
-	} else {
+	}
+
+	// 3. Action selection & allowlist checks strictly separated by candidate origin.
+	if in.LabCandidate != nil {
+		lc := in.LabCandidate
+		evalAction.ActionType = strings.TrimSpace(lc.ActionType)
+		evalAction.TargetComponent = strings.TrimSpace(lc.TargetComponent)
+		evalAction.ActionCategory = ClassifyAction(evalAction.ActionType)
+
+		if lc.Origin != OriginLabOperatorCandidate ||
+			evalAction.ActionCategory != CategoryLabRemediation ||
+			!ValidateLabToxicSpec(lc.ExpectedToxic) {
+			addDeny(ReasonInvalidLabCandidate, "lab remediation candidate has invalid origin, action type, or toxic specification")
+		} else if !cfg.AllowedActions[evalAction.ActionType] {
+			addDeny(ReasonUnsupportedAction, fmt.Sprintf("lab action %q is not allowlisted by policy", evalAction.ActionType))
+		}
+		if evalAction.TargetComponent == "" || evalAction.TargetComponent == "none" || !cfg.AllowedTargets[evalAction.TargetComponent] {
+			addDeny(ReasonTargetNotAllowlisted, fmt.Sprintf("lab target %q is not allowlisted by policy", evalAction.TargetComponent))
+		}
+		// Require independently observed matching fault state that is fresh relative to evalAt.
+		if !lc.ObservedFaultMatches || lc.ObservedAt.IsZero() || evalAt.IsZero() || cfg.MaxTelemetryAge <= 0 {
+			addDeny(ReasonLabFaultStateMismatch, "independently observed managed fault state is missing or does not match expected toxic")
+		} else {
+			obsUTC := lc.ObservedAt.UTC()
+			if obsUTC.After(evalAt) || evalAt.Sub(obsUTC) > cfg.MaxTelemetryAge {
+				addDeny(ReasonLabFaultStateMismatch, "observed lab fault state timestamp is stale or in the future")
+			}
+		}
+	} else if propOK {
 		evalAction.ActionType = strings.TrimSpace(prop.RecommendedAction.ActionType)
 		evalAction.TargetComponent = strings.TrimSpace(prop.RecommendedAction.TargetComponent)
 		evalAction.ActionCategory = ClassifyAction(evalAction.ActionType)
 
-		// 3. Action allowlist & diagnostic vs executable separation.
 		switch evalAction.ActionCategory {
 		case CategoryDiagnosticOnly:
 			addDeny(ReasonDiagnosticActionNotExec, fmt.Sprintf("diagnostic recommendation %q is not an executable recovery action", evalAction.ActionType))
+		case CategoryLabRemediation:
+			// AI proposals can NEVER directly trigger lab remediation mutations.
+			addDeny(ReasonUnsupportedAction, fmt.Sprintf("AI proposal cannot directly invoke lab remediation action %q", evalAction.ActionType))
 		case CategoryUnknown:
 			addDeny(ReasonUnsupportedAction, fmt.Sprintf("action %q is not a recognized executable recovery action", evalAction.ActionType))
 		case CategoryExecutableRecovery:
@@ -252,13 +314,17 @@ func Evaluate(cfg PolicyConfig, in EvaluationInput) Decision {
 
 	// Check bound, non-expired operator approval against exact scope.
 	approvalValid := isValidBoundApproval(in.Approval, evalAction, in.Investigation.InvestigationID, in.Incident.Version, evalAt)
+	// Lab remediation actions ALWAYS require explicit scope-bound operator approval.
+	requireApproval := cfg.RequireApprovalByDefault ||
+		cfg.RequireApprovalActions[evalAction.ActionType] ||
+		origin == OriginLabOperatorCandidate
 
 	var outcome Outcome
 	var reasons []Reason
 	if len(denyReasons) > 0 {
 		outcome = OutcomeDeny
 		reasons = denyReasons
-	} else if (cfg.RequireApprovalByDefault || cfg.RequireApprovalActions[evalAction.ActionType]) && !approvalValid {
+	} else if requireApproval && !approvalValid {
 		outcome = OutcomeRequireApproval
 		reasons = []Reason{{
 			Code:   ReasonOperatorApprovalRequired,
@@ -272,7 +338,7 @@ func Evaluate(cfg PolicyConfig, in EvaluationInput) Decision {
 		}}
 	}
 
-	decID := computeDecisionID(cfg, in, evalAction, outcome, approvalValid, reasons, evalAt)
+	decID := computeDecisionID(cfg, in, origin, evalAction, outcome, approvalValid, reasons, evalAt)
 	return Decision{
 		SchemaVersion:            SchemaVersionV1,
 		PolicyVersion:            PolicyVersionV1,
@@ -284,6 +350,7 @@ func Evaluate(cfg PolicyConfig, in EvaluationInput) Decision {
 		SnapshotID:               in.Investigation.SnapshotID,
 		EvidenceContentDigest:    in.Investigation.EvidenceContentDigest,
 		EvaluatedAction:          evalAction,
+		CandidateOrigin:          origin,
 		Reasons:                  reasons,
 		EvaluatedAt:              evalAt,
 		ApprovalPresent:          approvalValid,
@@ -344,7 +411,7 @@ func parseUntrustedProposal(raw json.RawMessage) (untrustedProposal, bool) {
 	return p, true
 }
 
-func computeDecisionID(cfg PolicyConfig, in EvaluationInput, act EvaluatedAction, outcome Outcome, approvalValid bool, reasons []Reason, evalAt time.Time) string {
+func computeDecisionID(cfg PolicyConfig, in EvaluationInput, origin CandidateOrigin, act EvaluatedAction, outcome Outcome, approvalValid bool, reasons []Reason, evalAt time.Time) string {
 	reasonCodes := make([]string, len(reasons))
 	for i, r := range reasons {
 		reasonCodes[i] = string(r.Code)
@@ -353,6 +420,7 @@ func computeDecisionID(cfg PolicyConfig, in EvaluationInput, act EvaluatedAction
 		SchemaVersionV1,
 		PolicyVersionV1,
 		fmt.Sprintf("%t", cfg.RecoveryEnabled),
+		string(origin),
 		in.Incident.IncidentID,
 		fmt.Sprintf("%d", in.Incident.Version),
 		in.Anomaly.OpeningEventID,

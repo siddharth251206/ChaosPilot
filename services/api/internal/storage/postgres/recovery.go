@@ -292,9 +292,23 @@ func (r *Repository) AuthorizeRecovery(ctx context.Context, req recovery.Authori
 		},
 		Approval:     policyApproval,
 		ProposalJSON: authoritativeProposal,
+		LabCandidate: req.LabCandidate,
 	}
 	dec := policy.Evaluate(req.PolicyConfig, evalIn)
 	capAvailable := caps.Supports(req.ActionType, req.TargetComponent)
+
+	candidateOrigin := policy.OriginAIProposal
+	var labSpecPtr *policy.LabToxicSpec
+	var labSpecJSON []byte
+	if req.LabCandidate != nil {
+		candidateOrigin = req.LabCandidate.Origin
+		specCopy := req.LabCandidate.ExpectedToxic
+		labSpecPtr = &specCopy
+		labSpecJSON, err = json.Marshal(specCopy)
+		if err != nil {
+			return recovery.AuthorizationResult{}, fmt.Errorf("%w: marshal lab toxic spec", ErrInvalidInput)
+		}
+	}
 
 	// Guard against proposal-action vs requested-action mismatch.
 	if dec.EvaluatedAction.ActionType != req.ActionType || dec.EvaluatedAction.TargetComponent != req.TargetComponent {
@@ -347,6 +361,8 @@ func (r *Repository) AuthorizeRecovery(ctx context.Context, req recovery.Authori
 		EvidenceContentDigest:    invState.EvidenceContentDigest,
 		ActionType:               req.ActionType,
 		ActionCategory:           policy.ClassifyAction(req.ActionType),
+		CandidateOrigin:          candidateOrigin,
+		LabExpectedToxicSpec:     labSpecPtr,
 		TargetComponent:          req.TargetComponent,
 		Outcome:                  dec.Outcome,
 		Reasons:                  dec.Reasons,
@@ -367,19 +383,22 @@ func (r *Repository) AuthorizeRecovery(ctx context.Context, req recovery.Authori
 			decision_id, schema_version, policy_version, policy_config_digest,
 			incident_id, opening_event_id, investigation_id, incident_version,
 			snapshot_id, evidence_content_digest, action_type, action_category,
+			candidate_origin, lab_expected_toxic_spec,
 			target_component, outcome, reasons, approval_id, approval_present,
 			capability_available, is_execution_authorization, evaluated_at, recorded_at
 		) VALUES (
 			$1, $2, $3, $4,
 			$5, $6, $7, $8,
 			$9, $10, $11, $12,
-			$13, $14, $15, $16, $17,
-			$18, FALSE, $19, $20
+			$13, $14,
+			$15, $16, $17, $18, $19,
+			$20, FALSE, $21, $22
 		)
 	`,
 		decRec.DecisionID, decRec.SchemaVersion, decRec.PolicyVersion, decRec.PolicyConfigDigest,
 		decRec.IncidentID, decRec.OpeningEventID, decRec.InvestigationID, decRec.IncidentVersion,
 		decRec.SnapshotID, decRec.EvidenceContentDigest, decRec.ActionType, string(decRec.ActionCategory),
+		string(decRec.CandidateOrigin), labSpecJSON,
 		decRec.TargetComponent, string(decRec.Outcome), reasonsJSON, decRec.ApprovalID, decRec.ApprovalPresent,
 		decRec.CapabilityAvailable, decRec.EvaluatedAt, decRec.RecordedAt,
 	); err != nil {
@@ -451,31 +470,34 @@ func (r *Repository) AuthorizeRecovery(ctx context.Context, req recovery.Authori
 	}
 
 	act := recovery.Action{
-		SchemaVersion:          recovery.SchemaVersionV1,
-		ActionID:               actionID,
-		IdempotencyKey:         idemKey,
-		IncidentID:             req.IncidentID,
-		OpeningEventID:         req.OpeningEventID,
-		InvestigationID:        req.InvestigationID,
-		IncidentVersion:        incState.Version,
-		PolicyDecisionID:       decRec.DecisionID,
-		PolicyVersion:          decRec.PolicyVersion,
-		PolicyConfigDigest:     decRec.PolicyConfigDigest,
-		SnapshotID:             invState.SnapshotID,
-		EvidenceContentDigest:  invState.EvidenceContentDigest,
-		ActionType:             req.ActionType,
-		TargetComponent:        req.TargetComponent,
-		AuthorizationOutcome:   string(policy.OutcomeAllow),
-		ReasonCodes:            reasonCodes,
-		BlastRadius:            blastRadius,
-		ApprovalID:             boundApprovalID,
-		ApprovedBy:             approvedByPtr,
-		ApprovedAt:             approvedAtPtr,
-		Status:                 recovery.StatusAuthorized,
-		AuthorizedAt:           evalAt,
-		AuthorizationExpiresAt: authExpiresAt,
-		UpdatedAt:              evalAt,
-		Version:                1,
+		SchemaVersion:              recovery.SchemaVersionV1,
+		ActionID:                   actionID,
+		IdempotencyKey:             idemKey,
+		IncidentID:                 req.IncidentID,
+		OpeningEventID:             req.OpeningEventID,
+		InvestigationID:            req.InvestigationID,
+		IncidentVersion:            incState.Version,
+		PolicyDecisionID:           decRec.DecisionID,
+		PolicyVersion:              decRec.PolicyVersion,
+		PolicyConfigDigest:         decRec.PolicyConfigDigest,
+		SnapshotID:                 invState.SnapshotID,
+		EvidenceContentDigest:      invState.EvidenceContentDigest,
+		ActionType:                 req.ActionType,
+		CandidateOrigin:            candidateOrigin,
+		LabExpectedToxicSpec:       labSpecPtr,
+		TargetComponent:            req.TargetComponent,
+		AuthorizationOutcome:       string(policy.OutcomeAllow),
+		ReasonCodes:                reasonCodes,
+		BlastRadius:                blastRadius,
+		ApprovalID:                 boundApprovalID,
+		ApprovedBy:                 approvedByPtr,
+		ApprovedAt:                 approvedAtPtr,
+		Status:                     recovery.StatusAuthorized,
+		AuthorizedAt:               evalAt,
+		AuthorizationExpiresAt:     authExpiresAt,
+		RecoveryVerificationStatus: recovery.VerificationPending,
+		UpdatedAt:                  evalAt,
+		Version:                    1,
 	}
 
 	if _, err := tx.Exec(opCtx, `
@@ -483,24 +505,27 @@ func (r *Repository) AuthorizeRecovery(ctx context.Context, req recovery.Authori
 			action_id, idempotency_key, schema_version, incident_id, opening_event_id,
 			investigation_id, incident_version, policy_decision_id, policy_version,
 			policy_config_digest, snapshot_id, evidence_content_digest, action_type,
+			candidate_origin, lab_expected_toxic_spec,
 			target_component, authorization_outcome, reason_codes, blast_radius,
 			approval_id, approved_by, approved_at, status, authorized_at,
-			authorization_expires_at, updated_at, version
+			authorization_expires_at, recovery_verification_status, updated_at, version
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9,
 			$10, $11, $12, $13,
-			$14, $15, $16, $17,
-			$18, $19, $20, $21, $22,
-			$23, $24, $25
+			$14, $15,
+			$16, $17, $18, $19,
+			$20, $21, $22, $23, $24,
+			$25, $26, $27, $28
 		)
 	`,
 		act.ActionID, act.IdempotencyKey, act.SchemaVersion, act.IncidentID, act.OpeningEventID,
 		act.InvestigationID, act.IncidentVersion, act.PolicyDecisionID, act.PolicyVersion,
 		act.PolicyConfigDigest, act.SnapshotID, act.EvidenceContentDigest, act.ActionType,
+		string(act.CandidateOrigin), labSpecJSON,
 		act.TargetComponent, act.AuthorizationOutcome, reasonCodesJSON, act.BlastRadius,
 		act.ApprovalID, act.ApprovedBy, act.ApprovedAt, string(act.Status), act.AuthorizedAt,
-		act.AuthorizationExpiresAt, act.UpdatedAt, act.Version,
+		act.AuthorizationExpiresAt, string(act.RecoveryVerificationStatus), act.UpdatedAt, act.Version,
 	); err != nil {
 		return recovery.AuthorizationResult{}, classifyError("insert recovery action", err)
 	}
@@ -788,16 +813,19 @@ const selectRecoveryActionSQL = `
 	SELECT schema_version, action_id, idempotency_key, incident_id, opening_event_id,
 	       investigation_id, incident_version, policy_decision_id, policy_version,
 	       policy_config_digest, snapshot_id, evidence_content_digest, action_type,
+	       candidate_origin, lab_expected_toxic_spec,
 	       target_component, authorization_outcome, reason_codes, blast_radius,
 	       approval_id, approved_by, approved_at, status, owner_token, lease_expires_at,
 	       authorized_at, authorization_expires_at, execution_started_at, completed_at,
-	       failure_reason, updated_at, version
+	       failure_reason, execution_outcome, execution_detail, recovery_verification_status,
+	       updated_at, version
 	  FROM recovery_actions`
 
 const selectPolicyDecisionSQL = `
 	SELECT decision_id, schema_version, policy_version, policy_config_digest,
 	       incident_id, opening_event_id, investigation_id, incident_version,
 	       snapshot_id, evidence_content_digest, action_type, action_category,
+	       candidate_origin, lab_expected_toxic_spec,
 	       target_component, outcome, reasons, approval_id, approval_present,
 	       capability_available, is_execution_authorization, evaluated_at, recorded_at
 	  FROM recovery_policy_decisions`
@@ -814,11 +842,16 @@ func (r *Repository) lookupIdempotentAction(ctx context.Context, q queryRower, i
 	if reqBlast < 1 {
 		reqBlast = 1
 	}
+	reqOrigin := policy.OriginAIProposal
+	if req.LabCandidate != nil {
+		reqOrigin = req.LabCandidate.Origin
+	}
 	if act.IncidentID != req.IncidentID ||
 		act.OpeningEventID != req.OpeningEventID ||
 		act.InvestigationID != req.InvestigationID ||
 		act.IncidentVersion != req.ExpectedIncidentVersion ||
 		act.ActionType != req.ActionType ||
+		act.CandidateOrigin != reqOrigin ||
 		act.TargetComponent != req.TargetComponent ||
 		act.PolicyConfigDigest != cfgDigest ||
 		act.BlastRadius != reqBlast ||
@@ -839,21 +872,40 @@ func (r *Repository) lookupIdempotentAction(ctx context.Context, q queryRower, i
 
 func scanRecoveryAction(row pgx.Row) (recovery.Action, error) {
 	var a recovery.Action
-	var reasonCodesJSON []byte
-	var statusStr string
+	var reasonCodesJSON, labSpecJSON, execDetailJSON []byte
+	var statusStr, originStr, verifStr string
+	var execOutcomeStr *string
 	err := row.Scan(
 		&a.SchemaVersion, &a.ActionID, &a.IdempotencyKey, &a.IncidentID, &a.OpeningEventID,
 		&a.InvestigationID, &a.IncidentVersion, &a.PolicyDecisionID, &a.PolicyVersion,
 		&a.PolicyConfigDigest, &a.SnapshotID, &a.EvidenceContentDigest, &a.ActionType,
+		&originStr, &labSpecJSON,
 		&a.TargetComponent, &a.AuthorizationOutcome, &reasonCodesJSON, &a.BlastRadius,
 		&a.ApprovalID, &a.ApprovedBy, &a.ApprovedAt, &statusStr, &a.OwnerToken, &a.LeaseExpiresAt,
 		&a.AuthorizedAt, &a.AuthorizationExpiresAt, &a.ExecutionStartedAt, &a.CompletedAt,
-		&a.FailureReason, &a.UpdatedAt, &a.Version,
+		&a.FailureReason, &execOutcomeStr, &execDetailJSON, &verifStr,
+		&a.UpdatedAt, &a.Version,
 	)
 	if err != nil {
 		return recovery.Action{}, classifyError("scan recovery action", err)
 	}
 	a.Status = recovery.Status(statusStr)
+	a.CandidateOrigin = policy.CandidateOrigin(originStr)
+	a.RecoveryVerificationStatus = recovery.VerificationStatus(verifStr)
+	if execOutcomeStr != nil {
+		eo := recovery.ExecutionOutcome(*execOutcomeStr)
+		a.ExecutionOutcome = &eo
+	}
+	if len(labSpecJSON) > 0 {
+		var spec policy.LabToxicSpec
+		if err := json.Unmarshal(labSpecJSON, &spec); err != nil {
+			return recovery.Action{}, fmt.Errorf("%w: decode lab toxic spec", ErrStorageUnavailable)
+		}
+		a.LabExpectedToxicSpec = &spec
+	}
+	if len(execDetailJSON) > 0 {
+		a.ExecutionDetail = json.RawMessage(execDetailJSON)
+	}
 	if err := json.Unmarshal(reasonCodesJSON, &a.ReasonCodes); err != nil {
 		return recovery.Action{}, fmt.Errorf("%w: decode recovery reason codes", ErrStorageUnavailable)
 	}
@@ -865,12 +917,13 @@ func scanRecoveryAction(row pgx.Row) (recovery.Action, error) {
 
 func scanPolicyDecision(row pgx.Row) (recovery.PolicyDecisionRecord, error) {
 	var d recovery.PolicyDecisionRecord
-	var catStr, outStr string
-	var reasonsJSON []byte
+	var catStr, outStr, originStr string
+	var reasonsJSON, labSpecJSON []byte
 	err := row.Scan(
 		&d.DecisionID, &d.SchemaVersion, &d.PolicyVersion, &d.PolicyConfigDigest,
 		&d.IncidentID, &d.OpeningEventID, &d.InvestigationID, &d.IncidentVersion,
 		&d.SnapshotID, &d.EvidenceContentDigest, &d.ActionType, &catStr,
+		&originStr, &labSpecJSON,
 		&d.TargetComponent, &outStr, &reasonsJSON, &d.ApprovalID, &d.ApprovalPresent,
 		&d.CapabilityAvailable, &d.IsExecutionAuthorization, &d.EvaluatedAt, &d.RecordedAt,
 	)
@@ -878,7 +931,15 @@ func scanPolicyDecision(row pgx.Row) (recovery.PolicyDecisionRecord, error) {
 		return recovery.PolicyDecisionRecord{}, classifyError("scan recovery policy decision", err)
 	}
 	d.ActionCategory = policy.ActionCategory(catStr)
+	d.CandidateOrigin = policy.CandidateOrigin(originStr)
 	d.Outcome = policy.Outcome(outStr)
+	if len(labSpecJSON) > 0 {
+		var spec policy.LabToxicSpec
+		if err := json.Unmarshal(labSpecJSON, &spec); err != nil {
+			return recovery.PolicyDecisionRecord{}, fmt.Errorf("%w: decode policy lab toxic spec", ErrStorageUnavailable)
+		}
+		d.LabExpectedToxicSpec = &spec
+	}
 	if err := json.Unmarshal(reasonsJSON, &d.Reasons); err != nil {
 		return recovery.PolicyDecisionRecord{}, fmt.Errorf("%w: decode recovery policy reasons", ErrStorageUnavailable)
 	}

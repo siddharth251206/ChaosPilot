@@ -131,6 +131,8 @@ var (
 		"reason_codes":        true,
 		"approval_id":         true,
 		"status":              true,
+		"execution_outcome":   true,
+		"verification_status": true,
 		"blast_radius":        true,
 		"authorization_ttl_s": true,
 		"occurred_at":         true,
@@ -359,7 +361,9 @@ func sanitizeAuditPayload(eventType string, raw json.RawMessage) json.RawMessage
 		"dispatch_dispatched", "dispatch_failed", "dispatch_uncertain":
 		allowed = allowedDispatchPayloadFields
 	case "recovery_authorized", "recovery_denied", "recovery_approval_required",
-		"recovery_capability_unavailable", "recovery_authorization_expired":
+		"recovery_capability_unavailable", "recovery_authorization_expired",
+		"recovery_execution_claimed", "recovery_execution_completed",
+		"recovery_execution_failed", "recovery_execution_uncertain":
 		allowed = allowedRecoveryPayloadFields
 	default:
 		return json.RawMessage(`{}`)

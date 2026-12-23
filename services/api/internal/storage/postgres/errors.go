@@ -42,7 +42,10 @@ func classifyError(op string, err error) error {
 		errors.Is(err, recovery.ErrAuthorizationExpired) ||
 		errors.Is(err, recovery.ErrApprovalReplayed) ||
 		errors.Is(err, recovery.ErrPolicyDenied) ||
-		errors.Is(err, recovery.ErrApprovalRequired) {
+		errors.Is(err, recovery.ErrApprovalRequired) ||
+		errors.Is(err, recovery.ErrLeaseExpired) ||
+		errors.Is(err, recovery.ErrExecutionConflict) ||
+		errors.Is(err, recovery.ErrInvalidActionState) {
 		return err
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

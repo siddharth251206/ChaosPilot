@@ -455,6 +455,109 @@ func TestEvaluatePolicyTable(t *testing.T) {
 			wantOutcome: OutcomeDeny,
 			wantCode:    ReasonRateLimitExceeded,
 		},
+		{
+			name: "deny AI proposal attempting remove_managed_latency_toxic directly",
+			mutate: func(t *testing.T, cfg *PolicyConfig, in *EvaluationInput) {
+				cfg.AllowedActions[ActionRemoveManagedLatencyToxic] = true
+				in.ProposalJSON = mutateProposal(t, in.ProposalJSON, func(m map[string]any) {
+					m["recommended_action"].(map[string]any)["action_type"] = ActionRemoveManagedLatencyToxic
+				})
+			},
+			wantOutcome: OutcomeDeny,
+			wantCode:    ReasonUnsupportedAction,
+		},
+		{
+			name: "lab candidate with investigate_dependency proposal requires mandatory approval even when default false",
+			mutate: func(t *testing.T, cfg *PolicyConfig, in *EvaluationInput) {
+				cfg.AllowedActions[ActionRemoveManagedLatencyToxic] = true
+				cfg.AllowedTargets["payment-service"] = true
+				in.ProposalJSON = mutateProposal(t, in.ProposalJSON, func(m map[string]any) {
+					m["recommended_action"].(map[string]any)["action_type"] = "investigate_dependency"
+				})
+				in.LabCandidate = &LabActionCandidate{
+					Origin:          OriginLabOperatorCandidate,
+					ActionType:      ActionRemoveManagedLatencyToxic,
+					TargetComponent: "payment-service",
+					ExpectedToxic: LabToxicSpec{
+						Name: "chaospilot-latency", Type: "latency", Stream: "downstream",
+						LatencyMS: 1000, JitterMS: 0, Toxicity: 1.0,
+					},
+					ObservedFaultMatches: true,
+					ObservedAt:           in.EvaluatedAt.Add(-3 * time.Second),
+				}
+			},
+			wantOutcome: OutcomeRequireApproval,
+			wantCode:    ReasonOperatorApprovalRequired,
+		},
+		{
+			name: "lab candidate allowed only with matching observed fault and bound approval",
+			mutate: func(t *testing.T, cfg *PolicyConfig, in *EvaluationInput) {
+				cfg.AllowedActions[ActionRemoveManagedLatencyToxic] = true
+				cfg.AllowedTargets["payment-service"] = true
+				in.ProposalJSON = mutateProposal(t, in.ProposalJSON, func(m map[string]any) {
+					m["recommended_action"].(map[string]any)["action_type"] = "investigate_dependency"
+				})
+				in.LabCandidate = &LabActionCandidate{
+					Origin:          OriginLabOperatorCandidate,
+					ActionType:      ActionRemoveManagedLatencyToxic,
+					TargetComponent: "payment-service",
+					ExpectedToxic: LabToxicSpec{
+						Name: "chaospilot-latency", Type: "latency", Stream: "downstream",
+						LatencyMS: 1000, JitterMS: 0, Toxicity: 1.0,
+					},
+					ObservedFaultMatches: true,
+					ObservedAt:           in.EvaluatedAt.Add(-3 * time.Second),
+				}
+				in.Approval = OperatorApproval{
+					ApprovalID: "appr-lab-001", Approved: true, ApprovedBy: "operator-alice",
+					ApprovedAt: in.EvaluatedAt.Add(-10 * time.Second), ExpiresAt: in.EvaluatedAt.Add(5 * time.Minute),
+					ApprovedActionType: ActionRemoveManagedLatencyToxic, ApprovedTarget: "payment-service",
+					ApprovedInvestigationID: in.Investigation.InvestigationID, ApprovedIncidentVersion: in.Incident.Version,
+				}
+			},
+			wantOutcome: OutcomeAllow,
+			wantCode:    ReasonPolicyChecksPassed,
+		},
+		{
+			name: "lab candidate denied when observed fault does not match",
+			mutate: func(t *testing.T, cfg *PolicyConfig, in *EvaluationInput) {
+				cfg.AllowedActions[ActionRemoveManagedLatencyToxic] = true
+				cfg.AllowedTargets["payment-service"] = true
+				in.LabCandidate = &LabActionCandidate{
+					Origin:          OriginLabOperatorCandidate,
+					ActionType:      ActionRemoveManagedLatencyToxic,
+					TargetComponent: "payment-service",
+					ExpectedToxic: LabToxicSpec{
+						Name: "chaospilot-latency", Type: "latency", Stream: "downstream",
+						LatencyMS: 1000, JitterMS: 0, Toxicity: 1.0,
+					},
+					ObservedFaultMatches: false,
+					ObservedAt:           in.EvaluatedAt.Add(-3 * time.Second),
+				}
+			},
+			wantOutcome: OutcomeDeny,
+			wantCode:    ReasonLabFaultStateMismatch,
+		},
+		{
+			name: "lab candidate denied when toxic name is not chaospilot-managed",
+			mutate: func(t *testing.T, cfg *PolicyConfig, in *EvaluationInput) {
+				cfg.AllowedActions[ActionRemoveManagedLatencyToxic] = true
+				cfg.AllowedTargets["payment-service"] = true
+				in.LabCandidate = &LabActionCandidate{
+					Origin:          OriginLabOperatorCandidate,
+					ActionType:      ActionRemoveManagedLatencyToxic,
+					TargetComponent: "payment-service",
+					ExpectedToxic: LabToxicSpec{
+						Name: "operator-custom-latency", Type: "latency", Stream: "downstream",
+						LatencyMS: 1000, JitterMS: 0, Toxicity: 1.0,
+					},
+					ObservedFaultMatches: true,
+					ObservedAt:           in.EvaluatedAt.Add(-3 * time.Second),
+				}
+			},
+			wantOutcome: OutcomeDeny,
+			wantCode:    ReasonInvalidLabCandidate,
+		},
 	}
 
 	for _, tc := range tests {

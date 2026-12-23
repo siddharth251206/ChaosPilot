@@ -46,10 +46,14 @@
         "action_type": { "type": "string" },
         "action_category": {
           "type": "string",
-          "enum": ["diagnostic_only", "executable_recovery", "unknown"]
+          "enum": ["diagnostic_only", "executable_recovery", "lab_remediation", "unknown"]
         },
         "target_component": { "type": "string" }
       }
+    },
+    "candidate_origin": {
+      "type": "string",
+      "enum": ["ai_proposal", "lab_operator_candidate"]
     },
     "reasons": {
       "type": "array",
@@ -81,6 +85,8 @@
               "operator_approval_required",
               "approval_already_consumed",
               "capability_unavailable",
+              "invalid_lab_candidate",
+              "lab_fault_state_mismatch",
               "policy_checks_passed"
             ]
           },

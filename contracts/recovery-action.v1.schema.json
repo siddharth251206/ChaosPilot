@@ -74,7 +74,24 @@
     },
     "action_type": {
       "type": "string",
-      "enum": ["restart_service", "enable_circuit_breaker"]
+      "enum": ["restart_service", "enable_circuit_breaker", "remove_managed_latency_toxic"]
+    },
+    "candidate_origin": {
+      "type": "string",
+      "enum": ["ai_proposal", "lab_operator_candidate"]
+    },
+    "lab_expected_toxic_spec": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "type", "stream", "latency_ms", "jitter_ms", "toxicity"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^chaospilot-[a-zA-Z0-9._-]+$" },
+        "type": { "const": "latency" },
+        "stream": { "const": "downstream" },
+        "latency_ms": { "type": "integer", "minimum": 1, "maximum": 30000 },
+        "jitter_ms": { "type": "integer", "minimum": 0, "maximum": 10000 },
+        "toxicity": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
     },
     "target_component": {
       "type": "string",
@@ -144,6 +161,17 @@
       "type": ["string", "null"],
       "minLength": 1,
       "maxLength": 128
+    },
+    "execution_outcome": {
+      "type": ["string", "null"],
+      "enum": ["confirmed_removed", "already_absent", "failed", "uncertain", "rejected_precheck", null]
+    },
+    "execution_detail": {
+      "type": ["object", "null"]
+    },
+    "recovery_verification_status": {
+      "type": "string",
+      "enum": ["NOT_APPLICABLE", "PENDING_VERIFICATION", "VERIFIED_RECOVERED", "VERIFICATION_FAILED"]
     },
     "updated_at": {
       "type": "string",

@@ -38,7 +38,18 @@ type ActionCategory string
 const (
 	CategoryDiagnosticOnly     ActionCategory = "diagnostic_only"
 	CategoryExecutableRecovery ActionCategory = "executable_recovery"
+	CategoryLabRemediation     ActionCategory = "lab_remediation"
 	CategoryUnknown            ActionCategory = "unknown"
+)
+
+// CandidateOrigin explicitly distinguishes untrusted AI proposals from operator-supplied lab candidates.
+type CandidateOrigin string
+
+const (
+	OriginAIProposal           CandidateOrigin = "ai_proposal"
+	OriginLabOperatorCandidate CandidateOrigin = "lab_operator_candidate"
+
+	ActionRemoveManagedLatencyToxic = "remove_managed_latency_toxic"
 )
 
 // ReasonCode is a stable machine-readable explanation emitted by policy evaluation.
@@ -64,6 +75,8 @@ const (
 	ReasonOperatorApprovalRequired    ReasonCode = "operator_approval_required"
 	ReasonApprovalAlreadyConsumed     ReasonCode = "approval_already_consumed"
 	ReasonCapabilityUnavailable       ReasonCode = "capability_unavailable"
+	ReasonInvalidLabCandidate         ReasonCode = "invalid_lab_candidate"
+	ReasonLabFaultStateMismatch       ReasonCode = "lab_fault_state_mismatch"
 	ReasonPolicyChecksPassed          ReasonCode = "policy_checks_passed"
 )
 
@@ -92,6 +105,7 @@ type Decision struct {
 	SnapshotID               string          `json:"snapshot_id"`
 	EvidenceContentDigest    string          `json:"evidence_content_digest"`
 	EvaluatedAction          EvaluatedAction `json:"evaluated_action"`
+	CandidateOrigin          CandidateOrigin `json:"candidate_origin,omitempty"`
 	Reasons                  []Reason        `json:"reasons"`
 	EvaluatedAt              time.Time       `json:"evaluated_at"`
 	ApprovalPresent          bool            `json:"approval_present"`
@@ -195,7 +209,30 @@ type OperatorApproval struct {
 	ApprovedIncidentVersion int
 }
 
-// EvaluationInput combines trusted Go control-plane state with the untrusted AI proposal payload.
+// LabToxicSpec describes an exact expected ChaosPilot-managed Toxiproxy latency toxic.
+type LabToxicSpec struct {
+	Name      string  `json:"name"`
+	Type      string  `json:"type"`
+	Stream    string  `json:"stream"`
+	LatencyMS int     `json:"latency_ms"`
+	JitterMS  int     `json:"jitter_ms"`
+	Toxicity  float64 `json:"toxicity"`
+}
+
+// LabActionCandidate carries an explicit, trusted-origin lab remediation candidate.
+// It is strictly separate from ProposalJSON so AI diagnostic recommendations (e.g.,
+// investigate_dependency) are NEVER rewritten or silently promoted into mutations.
+type LabActionCandidate struct {
+	Origin               CandidateOrigin
+	ActionType           string
+	TargetComponent      string
+	ExpectedToxic        LabToxicSpec
+	ObservedFaultMatches bool
+	ObservedAt           time.Time
+}
+
+// EvaluationInput combines trusted Go control-plane state with the untrusted AI proposal payload
+// and an optional explicit lab remediation candidate.
 type EvaluationInput struct {
 	EvaluatedAt             time.Time
 	ExpectedIncidentVersion int
@@ -208,4 +245,6 @@ type EvaluationInput struct {
 	Approval                OperatorApproval
 	// ProposalJSON is strictly untrusted AI output validated before evaluation.
 	ProposalJSON json.RawMessage
+	// LabCandidate, when non-nil, evaluates a typed lab remediation candidate under mandatory approval.
+	LabCandidate *LabActionCandidate
 }

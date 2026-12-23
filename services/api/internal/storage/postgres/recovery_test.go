@@ -217,7 +217,9 @@ func resetRecoveryGuards(t *testing.T, ctx context.Context, db *DB) {
 	t.Helper()
 	if _, err := db.pool.Exec(ctx, `
 		UPDATE recovery_actions SET status = 'CANCELLED', completed_at = clock_timestamp(), failure_reason = 'test_reset', updated_at = clock_timestamp()
-		 WHERE status IN ('AUTHORIZED', 'EXECUTING');
+		 WHERE status = 'AUTHORIZED';
+		UPDATE recovery_actions SET status = 'UNCERTAIN', owner_token = NULL, lease_expires_at = NULL, completed_at = clock_timestamp(), failure_reason = 'test_reset', updated_at = clock_timestamp()
+		 WHERE status = 'EXECUTING';
 		UPDATE recovery_service_guards SET cooldown_until = NULL, window_started_at = NULL, actions_in_window = 0, last_action_at = NULL;
 		UPDATE recovery_global_guard SET active_blast_radius = 0 WHERE guard_key = 'global';
 	`); err != nil {
@@ -229,6 +231,7 @@ func TestLivePostgresRecoveryAuthorizationSuite(t *testing.T) {
 	db, repo := openLiveTestDB(t)
 	defer db.Close()
 	ctx := context.Background()
+	resetRecoveryGuards(t, ctx, db)
 
 	// Seed independent services/incidents for cross-incident, approval, blast-radius, and concurrency checks.
 	fxA := seedCompletedInvestigation(t, ctx, db, repo, "order-service", "svc-a-0001")
