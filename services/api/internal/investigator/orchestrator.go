@@ -35,6 +35,7 @@ type Config struct {
 	PromptVersion   string
 	ProviderName    string
 	ConfiguredModel string
+	PrepareTimeout  time.Duration
 	Timeout         time.Duration
 	LeaseDuration   time.Duration
 	ExecutionConfig investigation.ExecutionConfig
@@ -79,6 +80,9 @@ func New(store Store, client RemoteClient, cfg Config) (*Orchestrator, error) {
 	if cfg.Timeout <= 0 || cfg.LeaseDuration <= cfg.Timeout {
 		return nil, fmt.Errorf("lease_duration (%s) must be strictly greater than timeout (%s)", cfg.LeaseDuration, cfg.Timeout)
 	}
+	if cfg.PrepareTimeout <= 0 {
+		cfg.PrepareTimeout = cfg.Timeout
+	}
 	if _, err := investigation.ComputeExecutionConfigDigest(cfg.ExecutionConfig); err != nil {
 		return nil, fmt.Errorf("invalid execution config: %w", err)
 	}
@@ -94,7 +98,7 @@ func New(store Store, client RemoteClient, cfg Config) (*Orchestrator, error) {
 // Trigger executes or replays a manual durable investigation for one anomaly episode.
 func (o *Orchestrator) Trigger(ctx context.Context, req TriggerRequest) (TriggerOutcome, error) {
 	// Step 1: Prepare historical evidence (read-only, zero model calls).
-	prepCtx, cancelPrep := context.WithTimeout(ctx, o.cfg.Timeout)
+	prepCtx, cancelPrep := context.WithTimeout(ctx, o.cfg.PrepareTimeout)
 	defer cancelPrep()
 	prep, err := o.client.Prepare(prepCtx, req.IncidentID, req.OpeningEventID)
 	if err != nil {

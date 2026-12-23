@@ -54,6 +54,7 @@ func TestLoadFrom(t *testing.T) {
 				MonitorMaxPendingBatch:      DefaultMonitorMaxPendingBatch,
 				InvestigatorEnabled:         DefaultInvestigatorEnabled,
 				InvestigatorBaseURL:         DefaultInvestigatorBaseURL,
+				InvestigatorPrepareTimeout:  DefaultInvestigatorPrepareTimeout,
 				InvestigatorTimeout:         DefaultInvestigatorTimeout,
 				InvestigatorLeaseDuration:   DefaultInvestigatorLeaseDuration,
 				InvestigatorProviderName:    DefaultInvestigatorProviderName,
@@ -136,6 +137,7 @@ func TestLoadFrom(t *testing.T) {
 				MonitorMaxPendingBatch:      DefaultMonitorMaxPendingBatch,
 				InvestigatorEnabled:         DefaultInvestigatorEnabled,
 				InvestigatorBaseURL:         DefaultInvestigatorBaseURL,
+				InvestigatorPrepareTimeout:  DefaultInvestigatorPrepareTimeout,
 				InvestigatorTimeout:         DefaultInvestigatorTimeout,
 				InvestigatorLeaseDuration:   DefaultInvestigatorLeaseDuration,
 				InvestigatorProviderName:    DefaultInvestigatorProviderName,
@@ -310,6 +312,7 @@ func TestLoadFrom(t *testing.T) {
 				MonitorMaxPendingBatch:      16,
 				InvestigatorEnabled:         DefaultInvestigatorEnabled,
 				InvestigatorBaseURL:         DefaultInvestigatorBaseURL,
+				InvestigatorPrepareTimeout:  DefaultInvestigatorPrepareTimeout,
 				InvestigatorTimeout:         DefaultInvestigatorTimeout,
 				InvestigatorLeaseDuration:   DefaultInvestigatorLeaseDuration,
 				InvestigatorProviderName:    DefaultInvestigatorProviderName,
@@ -368,5 +371,67 @@ func TestLoadFromNilLookup(t *testing.T) {
 
 	if _, err := LoadFrom(nil); err == nil {
 		t.Fatal("expected error for nil lookup function, got nil")
+	}
+}
+
+func TestLongLatencyModelProfileAndInvalidTimeoutCombos(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{
+		"CHAOSPILOT_MONITOR_ENABLED":              "true",
+		"CHAOSPILOT_INCIDENT_PERSISTENCE_ENABLED": "true",
+		"CHAOSPILOT_DB_APP_USER":                  "chaospilot_app",
+		"CHAOSPILOT_DB_APP_PASSWORD":              "local-dev-pass-123",
+		"CHAOSPILOT_INVESTIGATOR_ENABLED":         "true",
+		"CHAOSPILOT_INVESTIGATOR_MODEL":           "gemini-3.1-flash-lite",
+	}
+	lookupWith := func(extra map[string]string) func(string) (string, bool) {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return func(k string) (string, bool) {
+			v, ok := m[k]
+			return v, ok
+		}
+	}
+
+	cfg, err := LoadFrom(lookupWith(map[string]string{
+		"CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT": "15s",
+		"CHAOSPILOT_INVESTIGATOR_TIMEOUT":         "105s",
+		"CHAOSPILOT_INVESTIGATOR_LEASE_DURATION":  "120s",
+		"CHAOSPILOT_AUTO_DISPATCH_ENABLED":        "true",
+		"CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION": "145s",
+	}))
+	if err != nil {
+		t.Fatalf("expected valid 45s profile, got %v", err)
+	}
+	if cfg.InvestigatorPrepareTimeout != 15*time.Second || cfg.InvestigatorTimeout != 105*time.Second || cfg.InvestigatorLeaseDuration != 120*time.Second {
+		t.Fatalf("unexpected profile durations: %+v", cfg)
+	}
+
+	if _, err := LoadFrom(lookupWith(map[string]string{
+		"CHAOSPILOT_INVESTIGATOR_TIMEOUT":        "105s",
+		"CHAOSPILOT_INVESTIGATOR_LEASE_DURATION": "110s",
+	})); err == nil {
+		t.Fatal("expected error when lease margin < 10s")
+	}
+
+	if _, err := LoadFrom(lookupWith(map[string]string{
+		"CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT": "65s",
+	})); err == nil {
+		t.Fatal("expected error when prepare timeout > 60s")
+	}
+
+	if _, err := LoadFrom(lookupWith(map[string]string{
+		"CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT": "15s",
+		"CHAOSPILOT_INVESTIGATOR_TIMEOUT":         "105s",
+		"CHAOSPILOT_INVESTIGATOR_LEASE_DURATION":  "120s",
+		"CHAOSPILOT_AUTO_DISPATCH_ENABLED":        "true",
+		"CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION": "120s",
+	})); err == nil {
+		t.Fatal("expected error when auto-dispatch lease < prepare + exec + 10s")
 	}
 }

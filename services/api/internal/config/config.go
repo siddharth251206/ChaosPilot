@@ -39,8 +39,10 @@ const (
 	DefaultMonitorMaxPendingBatch      = 64
 	DefaultInvestigatorEnabled         = false
 	DefaultInvestigatorBaseURL         = "http://127.0.0.1:8090"
+	DefaultInvestigatorPrepareTimeout  = 15 * time.Second
 	DefaultInvestigatorTimeout         = 35 * time.Second
 	DefaultInvestigatorLeaseDuration   = 45 * time.Second
+	MinInvestigatorLeaseMargin         = 10 * time.Second
 	DefaultInvestigatorProviderName    = "gemini"
 	DefaultInvestigatorPromptVersion   = "rca-v1.0"
 	DefaultInvestigatorMaxModelAttempt = 2
@@ -103,6 +105,7 @@ type Config struct {
 	MonitorMaxPendingBatch      int
 	InvestigatorEnabled         bool
 	InvestigatorBaseURL         string
+	InvestigatorPrepareTimeout  time.Duration
 	InvestigatorTimeout         time.Duration
 	InvestigatorLeaseDuration   time.Duration
 	InvestigatorProviderName    string
@@ -176,6 +179,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		MonitorMaxPendingBatch:      DefaultMonitorMaxPendingBatch,
 		InvestigatorEnabled:         DefaultInvestigatorEnabled,
 		InvestigatorBaseURL:         DefaultInvestigatorBaseURL,
+		InvestigatorPrepareTimeout:  DefaultInvestigatorPrepareTimeout,
 		InvestigatorTimeout:         DefaultInvestigatorTimeout,
 		InvestigatorLeaseDuration:   DefaultInvestigatorLeaseDuration,
 		InvestigatorProviderName:    DefaultInvestigatorProviderName,
@@ -387,6 +391,9 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 		cfg.InvestigatorBaseURL = strings.TrimRight(u.String(), "/")
 	}
+	if err := parsePositiveDuration(lookup, "CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT", &cfg.InvestigatorPrepareTimeout); err != nil {
+		return Config{}, err
+	}
 	if err := parsePositiveDuration(lookup, "CHAOSPILOT_INVESTIGATOR_TIMEOUT", &cfg.InvestigatorTimeout); err != nil {
 		return Config{}, err
 	}
@@ -416,8 +423,15 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		if cfg.InvestigatorPromptVersion == "" {
 			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_PROMPT_VERSION must not be empty when investigator is enabled")
 		}
-		if cfg.InvestigatorLeaseDuration <= cfg.InvestigatorTimeout {
-			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_LEASE_DURATION (%s) must be strictly greater than CHAOSPILOT_INVESTIGATOR_TIMEOUT (%s)", cfg.InvestigatorLeaseDuration, cfg.InvestigatorTimeout)
+		if cfg.InvestigatorPrepareTimeout > 60*time.Second {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT (%s) must be <= 60s", cfg.InvestigatorPrepareTimeout)
+		}
+		if cfg.InvestigatorTimeout > 120*time.Second {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_TIMEOUT (%s) must be <= 120s", cfg.InvestigatorTimeout)
+		}
+		if cfg.InvestigatorLeaseDuration < cfg.InvestigatorTimeout+MinInvestigatorLeaseMargin {
+			return Config{}, fmt.Errorf("CHAOSPILOT_INVESTIGATOR_LEASE_DURATION (%s) must be >= CHAOSPILOT_INVESTIGATOR_TIMEOUT + %s (%s)",
+				cfg.InvestigatorLeaseDuration, MinInvestigatorLeaseMargin, cfg.InvestigatorTimeout+MinInvestigatorLeaseMargin)
 		}
 	}
 
@@ -460,9 +474,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		if cfg.AutoDispatchWorkers > 4 {
 			return Config{}, fmt.Errorf("CHAOSPILOT_AUTO_DISPATCH_WORKERS must be 1..4, got %d", cfg.AutoDispatchWorkers)
 		}
-		minDispatchLease := 2*cfg.InvestigatorTimeout + 10*time.Second
+		minDispatchLease := cfg.InvestigatorPrepareTimeout + cfg.InvestigatorTimeout + MinInvestigatorLeaseMargin
 		if cfg.AutoDispatchLeaseDuration < minDispatchLease {
-			return Config{}, fmt.Errorf("CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION (%s) must be >= %s (2 * investigator timeout + 10s for prepare, execute, and finalize)", cfg.AutoDispatchLeaseDuration, minDispatchLease)
+			return Config{}, fmt.Errorf("CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION (%s) must be >= %s (prepare timeout + execution timeout + %s margin)",
+				cfg.AutoDispatchLeaseDuration, minDispatchLease, MinInvestigatorLeaseMargin)
 		}
 	}
 

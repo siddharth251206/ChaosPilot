@@ -804,3 +804,32 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * *Skipping `measurement_starts_at` clean window:* Allows pre-action healthy/mixed rolling averages or a single lucky sample to falsely resolve incidents.
   * *Allowing unauthenticated `approved_by` fields:* Violates `AGENTS.md` §6.5; requires constant-time operator token verification.
 * **Revisit Trigger:** Following developer-approved Experiment 017 live verification on the main Compose stack.
+
+---
+
+## ADR-037: Configurable Layered Investigation Timeout Budgets & Isolated Preparation Deadline (Phase 9.5)
+
+* **Status:** Accepted (Phase 9.5 Finalized; Disabled-by-Default Recovery Preserved)
+* **Date:** 2026-12-23
+* **Context:** Experiment 017 (`inv-468cdee3...`, `gemini-3.5-flash-lite`) failed with upstream `HTTP 503` → `UNCERTAIN`. After switching both Go and Python to `gemini-3.1-flash-lite`, authorized revision `2` (`inv-28efba7d...`) succeeded in `5982.647 ms` reusing the frozen evidence digest, while Experiment 018 (`inv-1a4b7a62...`) timed out at `15028.63 ms` with zero upstream HTTP response logged because `CHAOSPILOT_GEMINI_TIMEOUT_S=15.0` fired client-side. Auditing the full timeout stack uncovered two latent hierarchy defects:
+  1. `agents/investigator/app.py` left `GraphLimits.overall_timeout_seconds` hardcoded to `30.0s`, which would prematurely kill a `45s` Gemini provider call.
+  2. `services/api/internal/investigator/orchestrator.go` reused `cfg.Timeout` for both `/prepare` (read-only evidence fetch) and `/execute-frozen` (paid LLM call), while `cmd/api/main.go` set HTTP `triggerTimeout = cfg.InvestigatorTimeout + 15s` — meaning a slow `/prepare` + `/execute-frozen` could hit the outer write deadline before finalization, and `config.go` previously enforced `AutoDispatchLeaseDuration >= 2*InvestigatorTimeout + 10s` rather than the true sum.
+* **Decision:**
+  * **Separate `/prepare` timeout from Gemini execution timeout:** Added `CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT` (`DefaultInvestigatorPrepareTimeout = 15s`, max `60s`) to `services/api/internal/config` and `investigator.Config.PrepareTimeout` (defaults to `Timeout` if unset in direct unit callers). `/execute-frozen` continues using `CHAOSPILOT_INVESTIGATOR_TIMEOUT` (max `120s`).
+  * **Configurable Python workflow & retry budgets:** Added `CHAOSPILOT_INVESTIGATOR_WORKFLOW_TIMEOUT_S` (default `35.0`, max `120.0`), `CHAOSPILOT_INVESTIGATOR_MAX_MODEL_ATTEMPTS` (default `2`, range `1..4`), and `CHAOSPILOT_INVESTIGATOR_MAX_VALIDATION_RETRIES` (default `1`, strictly `< max_model_attempts`) in `agents/investigator/config.py`, and wired them into `GraphLimits` inside `app.py`. When `CHAOSPILOT_GEMINI_ENABLED=true`, config validation enforces `workflow_timeout_seconds >= gemini_timeout_seconds * max_model_attempts`, and `gemini_timeout_seconds` accepts `(0, 60]`.
+  * **Fail-closed Go timeout/lease validation (`MinInvestigatorLeaseMargin = 10s`):**
+    * `InvestigatorLeaseDuration >= InvestigatorTimeout + 10s`
+    * `AutoDispatchLeaseDuration >= InvestigatorPrepareTimeout + InvestigatorTimeout + 10s` (exact non-multiplying bound matching the separated `/prepare` phase)
+    * HTTP handler `triggerTimeout = InvestigatorPrepareTimeout + InvestigatorTimeout + 15s` (covers prepare + execute + DB finalization).
+  * **Recommended `45s` `gemini-3.1-flash-lite` Compose profile (opt-in via untracked `deploy/.env`):**
+    * `CHAOSPILOT_INVESTIGATOR_HTTP_TIMEOUT_S=5.0` → `CHAOSPILOT_INVESTIGATOR_OP_TIMEOUT_S=12.0` → `CHAOSPILOT_INVESTIGATOR_PREPARE_TIMEOUT=15s`
+    * `CHAOSPILOT_GEMINI_TIMEOUT_S=45.0` (`max_model_attempts=2`, `max_validation_retries=1`) → `CHAOSPILOT_INVESTIGATOR_WORKFLOW_TIMEOUT_S=95.0` → `CHAOSPILOT_INVESTIGATOR_TIMEOUT=105s` → `CHAOSPILOT_INVESTIGATOR_LEASE_DURATION=120s` → HTTP write deadline `135s` → `CHAOSPILOT_AUTO_DISPATCH_LEASE_DURATION=145s`.
+  * **Zero blind retries & unchanged safety gates:** `ProviderTimeoutError` and upstream `HTTP 5xx` errors still fail closed without automatic retries. Policy rules, approval gates, recovery defaults (`false`), and auto-dispatch budget (`4/0/4`) remain unchanged.
+* **Alternatives Considered:**
+  * *Adding automatic retries on Gemini timeouts:* Risks duplicate paid calls and masks slow/degraded upstream behavior.
+  * *Raising only `CHAOSPILOT_GEMINI_TIMEOUT_S` to `45s`:* Would silently fail at the hardcoded `30s` `GraphLimits` ceiling and starve Go lease/write deadlines.
+  * *Keeping `2*InvestigatorTimeout` for auto-dispatch lease:* Over-allocates lease duration (`220s` for `105s` timeout) when `/prepare` is bounded separately at `15s`.
+* **Trade-offs & Consequences:**
+  * Longer timeouts keep manual trigger HTTP connections open up to `135s` in the worst case (`prepare` + `2` slow model attempts), though monitoring cycles continue unaffected on separate goroutines and DB transactions are never held during network I/O.
+  * Increasing `max_model_attempts=2` with a `45s` timeout covers one validation retry on malformed output; worst-case paid latency rises accordingly.
+* **Revisit Trigger:** After live end-to-end controlled recovery verification (`Experiment 019`). Post-deployment historical validation (`inv-067e7321e44081fa3827ba78db3bed40`, Experiment 018 `rev=2`) returned `HTTP 201` `COMPLETED` in `3215.527 ms` reusing the frozen evidence digest (`sha256:908e3a21...`) with changed `execution_config_digest` (`sha256:e4998f1e...` → `sha256:f7f8d49f...`). Because `3215.527 ms` is below the prior `15s` limit, that run does **not** prove the longer `45s` timeout caused the success — only that the hardened timeout hierarchy executes cleanly end-to-end.

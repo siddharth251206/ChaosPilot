@@ -190,6 +190,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 					PromptVersion:   cfg.InvestigatorPromptVersion,
 					ProviderName:    cfg.InvestigatorProviderName,
 					ConfiguredModel: cfg.InvestigatorModel,
+					PrepareTimeout:  cfg.InvestigatorPrepareTimeout,
 					Timeout:         cfg.InvestigatorTimeout,
 					LeaseDuration:   cfg.InvestigatorLeaseDuration,
 					ExecutionConfig: investigation.ExecutionConfig{
@@ -213,11 +214,13 @@ func run(ctx context.Context, logOut io.Writer) error {
 					logger.Warn("reconciled expired investigation leases to UNCERTAIN on startup", "count", len(reconciled))
 				}
 				investigationSvc = orch
-				triggerTimeout = cfg.InvestigatorTimeout + 15*time.Second
+				triggerTimeout = cfg.InvestigatorPrepareTimeout + cfg.InvestigatorTimeout + 15*time.Second
 				logger.Info("durable investigation orchestration enabled",
 					"investigator_base_url", cfg.InvestigatorBaseURL,
+					"investigator_prepare_timeout", cfg.InvestigatorPrepareTimeout.String(),
 					"investigator_timeout", cfg.InvestigatorTimeout.String(),
 					"investigator_lease_duration", cfg.InvestigatorLeaseDuration.String(),
+					"trigger_write_timeout", triggerTimeout.String(),
 					"provider_name", cfg.InvestigatorProviderName,
 					"configured_model", cfg.InvestigatorModel,
 					"prompt_version", cfg.InvestigatorPromptVersion,

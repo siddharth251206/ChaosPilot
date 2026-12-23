@@ -62,7 +62,12 @@ def create_app(
     limits = (
         graph_limits
         if graph_limits is not None
-        else GraphLimits(max_samples_in_context=cfg.max_samples_in_context)
+        else GraphLimits(
+            max_model_attempts=cfg.max_model_attempts,
+            max_validation_retries=cfg.max_validation_retries,
+            overall_timeout_seconds=cfg.workflow_timeout_seconds,
+            max_samples_in_context=cfg.max_samples_in_context,
+        )
     )
 
     @asynccontextmanager

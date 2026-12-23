@@ -1,0 +1,19 @@
+{
+  "name": "payment-service",
+  "listen": "[::]:8666",
+  "upstream": "payment-service:8082",
+  "enabled": true,
+  "Logger": {},
+  "toxics": [
+    {
+      "attributes": {
+        "latency": 1000,
+        "jitter": 0
+      },
+      "name": "chaospilot-latency",
+      "type": "latency",
+      "stream": "downstream",
+      "toxicity": 1
+    }
+  ]
+}

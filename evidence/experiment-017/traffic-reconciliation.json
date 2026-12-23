@@ -1,0 +1,33 @@
+{
+  "experiment": "experiment-017",
+  "note": "evidence/experiment-017/traffic.log is a post-fault recovery/baseline log, NOT the fault-period traffic log.",
+  "fault_injection_utc": "2026-12-23T17:05:32.428422075Z",
+  "anomaly_cleared_utc": "2026-12-23T17:10:59.333556Z",
+  "prometheus_fault_window": {
+    "range_utc": "2026-12-23T17:05:30Z..2026-12-23T17:10:35Z",
+    "order_http_requests_total_delta": 103,
+    "order_http_201_delta": 103,
+    "order_p95_plateau_s": 1.475,
+    "dep_p95_plateau_s": 1.475,
+    "plateau_utc": "2026-12-23T17:06:30Z..2026-12-23T17:07:45Z",
+    "last_request_increase_scraped_between_utc": "2026-12-23T17:07:50Z..2026-12-23T17:07:55Z",
+    "fault_rate_drop_inference": "Between 17:07:45Z and 17:07:50Z, counter step rose from +3/5s (0.6 rps) to +9/5s (1.8 rps) and post-aging p95 dropped to 0.002425s at 17:08:45Z; exact manual removal timestamp was NOT recorded in timeline.txt.",
+    "fault_period_traffic_log_status": "MISSING_NOT_ARCHIVED"
+  },
+  "archived_traffic_log_window": {
+    "file": "evidence/experiment-017/traffic.log",
+    "range_utc": "2026-12-23T17:10:37Z..2026-12-23T17:22:36Z",
+    "requests": 1325,
+    "prometheus_counter_delta_17_10_35_to_17_22_45": 1325,
+    "prometheus_201_delta_17_10_35_to_17_22_45": 1325,
+    "latency_ms_min": 1.54,
+    "latency_ms_avg": 3.2,
+    "latency_ms_max": 23.21,
+    "requests_ge_100ms": 0,
+    "prometheus_post_fault_p95_max_s": 0.0205,
+    "prometheus_post_fault_p95_max_at_utc": "2026-12-23T17:10:45Z",
+    "prometheus_steady_p95_max_after_17_11_30_s": 0.003910714285714283,
+    "matches_prometheus_post_fault_window": true,
+    "matches_prometheus_fault_window": false
+  }
+}
