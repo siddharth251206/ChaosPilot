@@ -79,6 +79,8 @@
               "blast_radius_exceeded",
               "conflicting_active_action",
               "operator_approval_required",
+              "approval_already_consumed",
+              "capability_unavailable",
               "policy_checks_passed"
             ]
           },

@@ -77,9 +77,9 @@ This document tracks ChaosPilot's progressive delivery plan. Each milestone must
 **Objective:** Close the autonomous loop safely with deterministic Go policy enforcement, bounded recovery execution, post-action verification, and reliability reporting.
 
 * [ ] Implement deterministic Go Policy Engine (`services/`):
-  * Action allowlist & target validation *(Phase 9.1 pure evaluator implemented, reviewed & checkpointed in `services/api/internal/policy`, `contracts/recovery-policy-decision.v1.schema.json`, `ADR-033`; disabled by default.)*
-  * Per-service cooldown & rate limiting *(Pure checks implemented in `internal/policy`; persistent DB reservation deferred to Phase 9.2.)*
-  * Blast-radius guard *(Pure check implemented in `internal/policy`; transactional enforcement deferred to Phase 9.2.)*
+  * Action allowlist & target validation *(Phase 9.1 pure evaluator committed `f7d170a`, `ADR-033`; disabled by default. Phase 9.2 transactional authorization & `0005` migration checkpointed locally, `ADR-034`; `NoopCapabilityRegistry` default fails closed.)*
+  * Per-service cooldown & rate limiting *(Phase 9.2 durable `recovery_service_guards` & `recovery_global_guard` verified in isolated PostgreSQL `EV-042`; main DB untouched.)*
+  * Blast-radius guard *(Phase 9.2 transactional reservation & expiration release verified in isolated PostgreSQL `EV-042`; main DB untouched.)*
   * Confidence threshold & `dry-run` vs. `auto-execute` modes *(Explicitly refuses LLM `confidence.score` as sufficient authorization; uses `ALLOW`/`DENY`/`REQUIRE_APPROVAL` with `is_execution_authorization: false`.)*
 * [ ] Implement bounded recovery actuators for the sample workload (e.g., enable circuit breaker/fallback mode, restart unhealthy container/process, reset fault toggle in controlled test scenarios).
 * [ ] Implement post-recovery SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`).

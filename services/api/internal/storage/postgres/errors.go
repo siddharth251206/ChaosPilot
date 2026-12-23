@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/siddharth251206/ChaosPilot/services/api/internal/recovery"
 )
 
 var (
@@ -35,7 +37,12 @@ func classifyError(op string, err error) error {
 		errors.Is(err, ErrEventPayloadConflict) ||
 		errors.Is(err, ErrInvalidInput) ||
 		errors.Is(err, ErrStaleVersion) ||
-		errors.Is(err, ErrStorageUnavailable) {
+		errors.Is(err, ErrStorageUnavailable) ||
+		errors.Is(err, recovery.ErrCapabilityUnavailable) ||
+		errors.Is(err, recovery.ErrAuthorizationExpired) ||
+		errors.Is(err, recovery.ErrApprovalReplayed) ||
+		errors.Is(err, recovery.ErrPolicyDenied) ||
+		errors.Is(err, recovery.ErrApprovalRequired) {
 		return err
 	}
 	if errors.Is(err, pgx.ErrNoRows) {

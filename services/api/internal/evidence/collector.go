@@ -81,6 +81,24 @@ var (
 		"occurred_at":             true,
 		"version":                 true,
 	}
+	allowedRecoveryPayloadFields = map[string]bool{
+		"action_id":           true,
+		"decision_id":         true,
+		"incident_id":         true,
+		"opening_event_id":    true,
+		"investigation_id":    true,
+		"incident_version":    true,
+		"action_type":         true,
+		"target_component":    true,
+		"outcome":             true,
+		"reason_codes":        true,
+		"approval_id":         true,
+		"status":              true,
+		"blast_radius":        true,
+		"authorization_ttl_s": true,
+		"occurred_at":         true,
+		"version":             true,
+	}
 
 	defaultDisclaimers = []string{
 		"Missing, empty, or non-finite evidence is NOT zero, healthy, or proof of any root cause.",
@@ -407,8 +425,8 @@ func (c *Collector) collectCutoffEvents(ctx context.Context, incidentID string, 
 				reachedCutoff = true
 				break
 			}
-			// Never contaminate historical operational evidence with control-plane investigation or dispatch audit events.
-			if strings.HasPrefix(ev.EventType, "investigation_") || strings.HasPrefix(ev.EventType, "dispatch_") {
+			// Never contaminate historical operational evidence with control-plane investigation, dispatch, or recovery audit events.
+			if strings.HasPrefix(ev.EventType, "investigation_") || strings.HasPrefix(ev.EventType, "dispatch_") || strings.HasPrefix(ev.EventType, "recovery_") {
 				continue
 			}
 			// Guard against nanosecond vs microsecond boundary leakage inside anomaly JSONB payloads.
@@ -1128,6 +1146,9 @@ func sanitizeEventPayload(eventType string, raw json.RawMessage) json.RawMessage
 	case "dispatch_enqueued", "dispatch_suppressed", "dispatch_claimed",
 		"dispatch_dispatched", "dispatch_failed", "dispatch_uncertain":
 		allowed = allowedDispatchPayloadFields
+	case "recovery_authorized", "recovery_denied", "recovery_approval_required",
+		"recovery_capability_unavailable", "recovery_authorization_expired":
+		allowed = allowedRecoveryPayloadFields
 	default:
 		return json.RawMessage(`{}`)
 	}

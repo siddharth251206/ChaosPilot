@@ -723,3 +723,37 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
 * **Trade-offs & Consequences:**
   * Conservative fail-closed defaults require explicit future configuration, operator approval binding, and persistent `recovery_actions` tables before any live recovery executes.
 * **Revisit Trigger:** Phase 9.2 when adding persistent `recovery_actions`, transactional execution authorization, and bounded execution leases.
+
+---
+
+## ADR-034: Durable Transactional Recovery Authorization & Fail-Closed Capability Registry (Phase 9.2)
+
+* **Status:** Accepted (Phase 9.2 Checkpointed Locally; Main DB Untouched; No Executor Implemented)
+* **Date:** 2026-12-23
+* **Context:** Phase 9.1 (`f7d170a`, `ADR-033`, `EV-041`) established the pure, zero-I/O deterministic policy engine where standalone `policy.Evaluate(...)` decisions always carry `is_execution_authorization: false`. Before any bounded actuator can ever execute, ChaosPilot requires atomic transactional authorization with durable cooldown, rate-limit, blast-radius, single-use approval, single-flight, and append-only policy history guarantees surviving process restarts.
+* **Decision:**
+  * **Additive migration `0005_recovery_authorizations.sql`:** Adds supporting composite unique constraint `incident_investigations_id_inc_open_uk` plus five tables without modifying `0001`–`0004`:
+    * `recovery_policy_decisions` — **append-only** (`SELECT, INSERT` only for `chaospilot_app`), immutable history of every policy verdict (`ALLOW`, `DENY`, `REQUIRE_APPROVAL`), enforcing `is_execution_authorization = FALSE` at the DB layer (`CHECK`).
+    * `recovery_approvals` — scope-bound, expiring, single-use operator approvals (`UNIQUE consumed_by_action_id` linked via FK to `recovery_actions.action_id`).
+    * `recovery_actions` — durable authorization and future execution lifecycle (`AUTHORIZED` → `EXECUTING` → `COMPLETED`/`FAILED`/`UNCERTAIN`, or `AUTHORIZED` → `CANCELLED`/`EXPIRED`), `UNIQUE idempotency_key`, composite FKs to both `incident_anomalies` and `incident_investigations`, strict lifecycle CHECKs, `owner_token`/`lease_expires_at` fencing columns for future executors, and partial unique indexes enforcing **single-flight** active actions per `target_component` AND per `incident_id`.
+    * `recovery_service_guards` — persistent per-target cooldown and rate-limit window counters.
+    * `recovery_global_guard` — persistent global `active_blast_radius` reservation (`guard_key = 'global'`).
+  * **Authoritative state integrity:** Inside `AuthorizeRecovery`, `incident_investigations.proposal_payload` is locked and loaded as the authoritative proposal — caller-supplied `ProposalJSON` can never spoof or override it. Idempotency replay compares `blast_radius` and `approval_id` in addition to scope fields. Cross-incident approval lookups do not leak consumed/replay status.
+  * **Canonical deadlock-free lock ordering inside `AuthorizeRecovery`:**
+    1. `recovery_global_guard` (`'global'`) `FOR UPDATE` (uses PostgreSQL `clock_timestamp()` as trusted clock)
+    2. `incidents` (`incident_id`) `FOR UPDATE`
+    3. `incident_anomalies` (`incident_id, opening_event_id`) `FOR UPDATE`
+    4. `incident_investigations` (`investigation_id`) `FOR UPDATE`
+    5. `recovery_service_guards` (`target_component`) `FOR UPDATE`
+    6. `recovery_approvals` (`approval_id`) `FOR UPDATE` (when provided)
+    All checks, `policy.Evaluate(...)`, capability check, approval consumption, cooldown/rate/blast-radius reservation, immutable `recovery_policy_decisions` insert, `recovery_actions` insert, and append-only `incident_events` audit insert commit inside **one** PostgreSQL transaction. No DB transaction is ever held across external infrastructure execution.
+  * **Fail-closed `CapabilityRegistry` (`services/api/internal/recovery`):** `NoopCapabilityRegistry` is the default and returns `false` for all actions and targets. Schema/contract presence (`restart_service`, `enable_circuit_breaker`) **never** implies runtime capability. Deterministic fake registries exist solely inside isolated tests.
+  * **Additive policy reason codes:** Added `approval_already_consumed` and `capability_unavailable` to `contracts/recovery-policy-decision.v1.schema.json` and `internal/policy` so non-executable rejections record exact machine-readable audit codes.
+  * **Evidence & API isolation:** `evidence/collector.go` excludes `recovery_*` audit events from historical operational evidence snapshots; both `evidence/collector.go` and `server/incidents.go` allowlist only safe metadata fields for `recovery_*` audit payloads.
+* **Alternatives Considered:**
+  * *In-memory mutexes for cooldown/blast radius:* Lost on restart and unsafe across multiple control-plane processes.
+  * *Updating `recovery_policy_decisions` in place:* Destroys auditability of prior denials and approval failures.
+  * *Implicitly assuming schema actions are executable:* Violates fail-closed safety (`AGENTS.md` §6.4).
+* **Trade-offs & Consequences:**
+  * Serializing on `recovery_global_guard` `'global'` intentionally trades horizontal write throughput across recovery authorizations for zero deadlocks and strict global blast-radius correctness (appropriate for rare, high-stakes MVP control-plane mutations).
+* **Revisit Trigger:** When implementing the first bounded, opt-in recovery actuator and post-action SLO verification window (`VERIFYING` → `RESOLVED` vs. `ESCALATED`).

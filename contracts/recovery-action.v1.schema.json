@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chaospilot.local/contracts/recovery-action.v1.schema.json",
+  "title": "ChaosPilot Durable Recovery Action v1.0",
+  "description": "Durable PostgreSQL-backed recovery authorization and lifecycle record. Authorization records are created ONLY inside an atomic transaction that re-verifies incident/anomaly/investigation state, fresh telemetry, policy rules, runtime capabilities, single-use operator approvals, cooldown/rate limits, and global blast-radius capacity. This contract does not execute any infrastructure action.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "action_id",
+    "idempotency_key",
+    "incident_id",
+    "opening_event_id",
+    "investigation_id",
+    "incident_version",
+    "policy_decision_id",
+    "policy_version",
+    "policy_config_digest",
+    "snapshot_id",
+    "evidence_content_digest",
+    "action_type",
+    "target_component",
+    "authorization_outcome",
+    "reason_codes",
+    "blast_radius",
+    "status",
+    "authorized_at",
+    "authorization_expires_at",
+    "updated_at",
+    "version"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "action_id": {
+      "type": "string",
+      "pattern": "^ract-[0-9a-f]{32}$"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^rkey-[0-9a-f]{64}$"
+    },
+    "incident_id": {
+      "type": "string",
+      "pattern": "^inc-[0-9a-zA-Z_-]{8,128}$"
+    },
+    "opening_event_id": {
+      "type": "string",
+      "pattern": "^anom-[0-9a-f]{64}$"
+    },
+    "investigation_id": {
+      "type": "string",
+      "pattern": "^inv-[0-9a-f]{32,64}$"
+    },
+    "incident_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "policy_decision_id": {
+      "type": "string",
+      "pattern": "^pdec-[0-9a-f]{64}$"
+    },
+    "policy_version": { "const": "policy-v1.0" },
+    "policy_config_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^evid-[0-9a-f]{64}$"
+    },
+    "evidence_content_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "action_type": {
+      "type": "string",
+      "enum": ["restart_service", "enable_circuit_breaker"]
+    },
+    "target_component": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "authorization_outcome": { "const": "ALLOW" },
+    "reason_codes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+    },
+    "blast_radius": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "approval_id": {
+      "type": ["string", "null"],
+      "pattern": "^appr-[0-9a-zA-Z_-]{4,128}$"
+    },
+    "approved_by": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "approved_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "AUTHORIZED",
+        "EXECUTING",
+        "COMPLETED",
+        "FAILED",
+        "UNCERTAIN",
+        "CANCELLED",
+        "EXPIRED"
+      ]
+    },
+    "owner_token": {
+      "type": ["string", "null"],
+      "pattern": "^own-[0-9a-f]{32}$"
+    },
+    "lease_expires_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "authorized_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "authorization_expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "execution_started_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "completed_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "failure_reason": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

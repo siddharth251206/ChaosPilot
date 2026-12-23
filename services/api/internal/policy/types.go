@@ -62,6 +62,8 @@ const (
 	ReasonBlastRadiusExceeded         ReasonCode = "blast_radius_exceeded"
 	ReasonConflictingActiveAction     ReasonCode = "conflicting_active_action"
 	ReasonOperatorApprovalRequired    ReasonCode = "operator_approval_required"
+	ReasonApprovalAlreadyConsumed     ReasonCode = "approval_already_consumed"
+	ReasonCapabilityUnavailable       ReasonCode = "capability_unavailable"
 	ReasonPolicyChecksPassed          ReasonCode = "policy_checks_passed"
 )
 
