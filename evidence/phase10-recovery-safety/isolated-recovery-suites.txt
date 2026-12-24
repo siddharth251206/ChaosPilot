@@ -1,0 +1,65 @@
+=== RUN   TestLivePostgresRecoveryExecutionSuite
+=== RUN   TestLivePostgresRecoveryExecutionSuite/concurrent_claim_confirmed_removal_incident_stays_open
+=== RUN   TestLivePostgresRecoveryExecutionSuite/expired_authorization_rejected_on_claim
+=== RUN   TestLivePostgresRecoveryExecutionSuite/stale_cleared_anomaly_rejected_on_claim
+=== RUN   TestLivePostgresRecoveryExecutionSuite/timeout_uncertain_retains_blast_radius_no_retry
+=== RUN   TestLivePostgresRecoveryExecutionSuite/expired_lease_reconcile_and_late_worker_rejected
+=== RUN   TestLivePostgresRecoveryExecutionSuite/wrong_owner_token_rejected_on_finalize
+=== RUN   TestLivePostgresRecoveryExecutionSuite/idempotent_replay_after_completed_skips_actuator
+--- PASS: TestLivePostgresRecoveryExecutionSuite (0.91s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/concurrent_claim_confirmed_removal_incident_stays_open (0.15s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/expired_authorization_rejected_on_claim (0.22s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/stale_cleared_anomaly_rejected_on_claim (0.08s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/timeout_uncertain_retains_blast_radius_no_retry (0.16s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/expired_lease_reconcile_and_late_worker_rejected (0.21s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/wrong_owner_token_rejected_on_finalize (0.04s)
+    --- PASS: TestLivePostgresRecoveryExecutionSuite/idempotent_replay_after_completed_skips_actuator (0.04s)
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/08_unsupported_runtime_capability
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/07_mismatched_references
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/03_stale_incident_version
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/05_missing_or_stale_telemetry
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/06_uncertain_investigation_rejected
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/04_cleared_anomaly_rejected
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/09_approval_expiration_and_scope_mismatch
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/01_concurrent_authorization_convergence
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/12_global_blast_radius_limit
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/13_idempotent_replay_and_conflict
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/10_approval_replay_protection
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/10b_caller_proposal_spoof_rejected
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/11_cooldown_and_rate_limit
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/14_15_history_and_restart_durability
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/16_least_privilege_grants
+=== RUN   TestLivePostgresRecoveryAuthorizationSuite/02_atomic_rollback_on_bad_audit
+--- PASS: TestLivePostgresRecoveryAuthorizationSuite (0.57s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/08_unsupported_runtime_capability (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/07_mismatched_references (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/03_stale_incident_version (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/05_missing_or_stale_telemetry (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/06_uncertain_investigation_rejected (0.03s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/04_cleared_anomaly_rejected (0.03s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/09_approval_expiration_and_scope_mismatch (0.02s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/01_concurrent_authorization_convergence (0.09s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/12_global_blast_radius_limit (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/13_idempotent_replay_and_conflict (0.00s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/10_approval_replay_protection (0.02s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/10b_caller_proposal_spoof_rejected (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/11_cooldown_and_rate_limit (0.20s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/14_15_history_and_restart_durability (0.02s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/16_least_privilege_grants (0.01s)
+    --- PASS: TestLivePostgresRecoveryAuthorizationSuite/02_atomic_rollback_on_bad_audit (0.01s)
+=== RUN   TestLivePostgresRecoveryVerificationSuite
+=== RUN   TestLivePostgresRecoveryVerificationSuite/happy_path_clean_window_to_resolved
+=== RUN   TestLivePostgresRecoveryVerificationSuite/unrelated_active_anomaly_blocks_resolution
+=== RUN   TestLivePostgresRecoveryVerificationSuite/deadline_expiry_insufficient_evidence
+=== RUN   TestLivePostgresRecoveryVerificationSuite/sustained_unhealthy_fails_verification_and_escalates
+=== RUN   TestLivePostgresRecoveryVerificationSuite/anomaly_clearance_alone_does_not_resolve_verifying_incident
+=== RUN   TestLivePostgresRecoveryVerificationSuite/insufficient_volume_and_stale_telemetry_do_not_resolve
+--- PASS: TestLivePostgresRecoveryVerificationSuite (1.87s)
+    --- PASS: TestLivePostgresRecoveryVerificationSuite/happy_path_clean_window_to_resolved (0.14s)
+    --- PASS: TestLivePostgresRecoveryVerificationSuite/unrelated_active_anomaly_blocks_resolution (0.07s)
+    --- PASS: TestLivePostgresRecoveryVerificationSuite/deadline_expiry_insufficient_evidence (1.38s)
+    --- PASS: TestLivePostgresRecoveryVerificationSuite/sustained_unhealthy_fails_verification_and_escalates (0.13s)
+    --- PASS: TestLivePostgresRecoveryVerificationSuite/anomaly_clearance_alone_does_not_resolve_verifying_incident (0.08s)
+    --- PASS: TestLivePostgresRecoveryVerificationSuite/insufficient_volume_and_stale_telemetry_do_not_resolve (0.06s)
+PASS

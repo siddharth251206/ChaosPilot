@@ -367,6 +367,131 @@ func TestLivePostgresRecoveryExecutionSuite(t *testing.T) {
 			t.Fatalf("expected UNCERTAIN after reconcile, got %+v err=%v", after, err)
 		}
 	})
+
+	// 6. Wrong owner_token rejected even while lease is active and unexpired.
+	t.Run("wrong_owner_token_rejected_on_finalize", func(t *testing.T) {
+		resetRecoveryGuards(t, ctx, db)
+		mu.Lock()
+		beforeDeletes := deletes
+		mu.Unlock()
+		_, authAct := seedLabAuthorization(t, ctx, db, repo, "e007", labAct, 2*time.Minute)
+		cl, err := repo.ClaimRecoveryExecution(ctx, ClaimRecoveryExecutionRequest{
+			ActionID: authAct.ActionID, ExpectedVersion: authAct.Version,
+			LeaseDuration: 30 * time.Second, Capabilities: labAct,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, finErr := repo.FinalizeRecoveryExecution(ctx, FinalizeRecoveryExecutionRequest{
+			ActionID: cl.ActionID, OwnerToken: "own-0000000000000000000000000000dead", ExpectedVersion: cl.Version,
+			Outcome: recovery.OutcomeConfirmedRemoved,
+		})
+		if !errors.Is(finErr, ErrStaleVersion) {
+			t.Fatalf("expected ErrStaleVersion on owner_token mismatch, got %v", finErr)
+		}
+		after, err := repo.GetRecoveryAction(ctx, cl.ActionID)
+		if err != nil || after.Status != recovery.StatusExecuting {
+			t.Fatalf("action must remain EXECUTING after owner mismatch, got %+v err=%v", after, err)
+		}
+		var active int
+		if err := db.pool.QueryRow(ctx, `SELECT active_blast_radius FROM recovery_global_guard WHERE guard_key = 'global'`).Scan(&active); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		deltaDeletes := deletes - beforeDeletes
+		mu.Unlock()
+		if active != 1 || deltaDeletes != 0 {
+			t.Fatalf("expected blast=1 and 0 deletes on owner mismatch, got blast=%d deletes=%d", active, deltaDeletes)
+		}
+	})
+
+	// 7. Identical idempotent replay after COMPLETED returns stored result and triggers 0 actuator calls.
+	t.Run("idempotent_replay_after_completed_skips_actuator", func(t *testing.T) {
+		resetRecoveryGuards(t, ctx, db)
+		mu.Lock()
+		hasManaged = true
+		latencyMS = 1000
+		hangDelete = false
+		beforeDeletes := deletes
+		mu.Unlock()
+
+		fx, authAct := seedLabAuthorization(t, ctx, db, repo, "e008", labAct, 2*time.Minute)
+		cl, err := repo.ClaimRecoveryExecution(ctx, ClaimRecoveryExecutionRequest{
+			ActionID: authAct.ActionID, ExpectedVersion: authAct.Version,
+			LeaseDuration: 30 * time.Second, Capabilities: labAct,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		execRes := labAct.RemoveManagedLatencyToxic(ctx, cl.TargetComponent, *cl.LabExpectedToxicSpec)
+		if execRes.Outcome != recovery.OutcomeConfirmedRemoved {
+			t.Fatalf("expected confirmed_removed, got %+v", execRes)
+		}
+		if _, err := repo.FinalizeRecoveryExecution(ctx, FinalizeRecoveryExecutionRequest{
+			ActionID: cl.ActionID, OwnerToken: *cl.OwnerToken, ExpectedVersion: cl.Version,
+			Outcome: execRes.Outcome,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		afterFirstDeletes := deletes
+		mu.Unlock()
+		if afterFirstDeletes-beforeDeletes != 1 {
+			t.Fatalf("expected exactly 1 DELETE on initial execution, got %d", afterFirstDeletes-beforeDeletes)
+		}
+
+		// Replay AuthorizeRecovery with the exact same idempotency key and scope.
+		var now time.Time
+		_ = db.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now)
+		lastTel := now.Add(-2 * time.Second)
+		hexSuffix := stringsOnlyHex("e008")
+		replayRes, err := repo.AuthorizeRecovery(ctx, recovery.AuthorizationRequest{
+			IdempotencyKey:          "rkey-" + strings.Repeat("0", 64-len(hexSuffix)) + hexSuffix,
+			IncidentID:              fx.incidentID,
+			OpeningEventID:          fx.openingID,
+			InvestigationID:         fx.invID,
+			ExpectedIncidentVersion: fx.incVersion,
+			ExpectedEvidenceDigest:  fx.digest,
+			ActionType:              policy.ActionRemoveManagedLatencyToxic,
+			TargetComponent:         "payment-service",
+			BlastRadius:             1,
+			ApprovalID:              "appr-lab-e008",
+			AuthorizationTTL:        2 * time.Minute,
+			PolicyConfig: policy.PolicyConfig{
+				RecoveryEnabled: true, AllowedActions: map[string]bool{policy.ActionRemoveManagedLatencyToxic: true},
+				AllowedTargets: map[string]bool{"payment-service": true}, RequireApprovalActions: map[string]bool{policy.ActionRemoveManagedLatencyToxic: true},
+				MaxActionsPerWindow: 10, RateWindow: 30 * time.Minute, MaxBlastRadius: 2,
+				MaxInvestigationAge: 10 * time.Minute, MaxTelemetryAge: 30 * time.Second, MinValidNumericCitations: 1,
+			},
+			Evidence: policy.TrustedEvidenceState{
+				CoverageStatus: "complete", ValidNumericCitationCount: 1,
+				VerifiedCitationIDs: map[string]bool{fx.citID: true},
+				TelemetryFresh:      true, LastTelemetryAt: &lastTel,
+			},
+			LabCandidate: &policy.LabActionCandidate{
+				Origin: policy.OriginLabOperatorCandidate, ActionType: policy.ActionRemoveManagedLatencyToxic,
+				TargetComponent: "payment-service", ExpectedToxic: *authAct.LabExpectedToxicSpec,
+				ObservedFaultMatches: true, ObservedAt: now.Add(-2 * time.Second),
+			},
+			Capabilities: labAct,
+		})
+		if err != nil || !replayRes.Replayed || replayRes.Action == nil || replayRes.Action.ActionID != authAct.ActionID || replayRes.Action.Status != recovery.StatusCompleted {
+			t.Fatalf("expected idempotent replay of COMPLETED action %s, got %+v err=%v", authAct.ActionID, replayRes, err)
+		}
+		// Attempting to re-claim COMPLETED action must fail closed without invoking actuator.
+		if _, err := repo.ClaimRecoveryExecution(ctx, ClaimRecoveryExecutionRequest{
+			ActionID: replayRes.Action.ActionID, ExpectedVersion: replayRes.Action.Version,
+			LeaseDuration: 30 * time.Second, Capabilities: labAct,
+		}); !errors.Is(err, recovery.ErrExecutionConflict) {
+			t.Fatalf("re-claim of COMPLETED action must fail with ErrExecutionConflict, got %v", err)
+		}
+		mu.Lock()
+		finalDeletes := deletes
+		mu.Unlock()
+		if finalDeletes != afterFirstDeletes {
+			t.Fatalf("idempotent replay must trigger 0 extra actuator DELETEs, got %d", finalDeletes-afterFirstDeletes)
+		}
+	})
 }
 
 // TestLivePostgresRecoveryExecAuditRollback runs with a real BEFORE INSERT trigger on incident_events

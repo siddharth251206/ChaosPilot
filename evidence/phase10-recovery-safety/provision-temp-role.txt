@@ -1,0 +1,23 @@
+CREATE ROLE
+REVOKE
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+REVOKE
+GRANT
+GRANT
+GRANT
+Provisioned least-privilege role 'chaospilot_app_it102b' (password not printed).

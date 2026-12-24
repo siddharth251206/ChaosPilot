@@ -265,4 +265,95 @@ func TestRemoveManagedLatencyToxicScenarios(t *testing.T) {
 			t.Fatalf("expected uncertain when proxy disabled during verify, got %+v", res)
 		}
 	})
+
+	t.Run("unexpected_toxic_field_mismatches_refuse_delete", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			toxic       map[string]any
+			wantOutcome recovery.ExecutionOutcome
+			wantReason  string
+		}{
+			{
+				name:        "wrong_type",
+				toxic:       map[string]any{"name": "chaospilot-latency", "type": "bandwidth", "stream": "downstream", "toxicity": 1.0, "attributes": map[string]any{"rate": 1000}},
+				wantOutcome: recovery.OutcomeRejectedPrecheck,
+				wantReason:  "toxic_config_mismatch",
+			},
+			{
+				name:        "wrong_stream",
+				toxic:       map[string]any{"name": "chaospilot-latency", "type": "latency", "stream": "upstream", "toxicity": 1.0, "attributes": map[string]any{"latency": 1000, "jitter": 0}},
+				wantOutcome: recovery.OutcomeRejectedPrecheck,
+				wantReason:  "toxic_config_mismatch",
+			},
+			{
+				name:        "wrong_jitter",
+				toxic:       map[string]any{"name": "chaospilot-latency", "type": "latency", "stream": "downstream", "toxicity": 1.0, "attributes": map[string]any{"latency": 1000, "jitter": 50}},
+				wantOutcome: recovery.OutcomeRejectedPrecheck,
+				wantReason:  "toxic_config_mismatch",
+			},
+			{
+				name:        "wrong_toxicity",
+				toxic:       map[string]any{"name": "chaospilot-latency", "type": "latency", "stream": "downstream", "toxicity": 0.5, "attributes": map[string]any{"latency": 1000, "jitter": 0}},
+				wantOutcome: recovery.OutcomeRejectedPrecheck,
+				wantReason:  "toxic_config_mismatch",
+			},
+			{
+				name:        "different_name_treated_as_unrelated",
+				toxic:       map[string]any{"name": "operator-custom-latency", "type": "latency", "stream": "downstream", "toxicity": 1.0, "attributes": map[string]any{"latency": 1000, "jitter": 0}},
+				wantOutcome: recovery.OutcomeAlreadyAbsent,
+				wantReason:  "managed_toxic_already_absent",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var deletes atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodDelete {
+						deletes.Add(1)
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"name": "payment-service", "enabled": true,
+						"toxics": []map[string]any{tc.toxic},
+					})
+				}))
+				defer srv.Close()
+				cfg := DefaultConfig()
+				cfg.Enabled = true
+				cfg.BaseURL = srv.URL
+				act, _ := NewToxiproxyLabActuator(cfg)
+				res := act.RemoveManagedLatencyToxic(context.Background(), "payment-service", expected)
+				if res.Outcome != tc.wantOutcome || res.Reason != tc.wantReason || deletes.Load() != 0 {
+					t.Fatalf("%s: got outcome=%s reason=%q deletes=%d, want %s/%q/0",
+						tc.name, res.Outcome, res.Reason, deletes.Load(), tc.wantOutcome, tc.wantReason)
+				}
+			})
+		}
+	})
+
+	t.Run("delete_http_500_classifies_uncertain_without_retry", func(t *testing.T) {
+		var deletes atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"name": "payment-service", "enabled": true,
+					"toxics": []map[string]any{{
+						"name": "chaospilot-latency", "type": "latency", "stream": "downstream", "toxicity": 1.0,
+						"attributes": map[string]any{"latency": 1000, "jitter": 0},
+					}},
+				})
+				return
+			}
+			deletes.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+		cfg := DefaultConfig()
+		cfg.Enabled = true
+		cfg.BaseURL = srv.URL
+		act, _ := NewToxiproxyLabActuator(cfg)
+		res := act.RemoveManagedLatencyToxic(context.Background(), "payment-service", expected)
+		if res.Outcome != recovery.OutcomeExecUncertain || res.Reason != "delete_upstream_5xx" || deletes.Load() != 1 {
+			t.Fatalf("expected uncertain delete_upstream_5xx with 1 DELETE, got %+v deletes=%d", res, deletes.Load())
+		}
+	})
 }

@@ -76,3 +76,40 @@ func TestRecoveryEndpointsDisabledByDefaultAndTokenProtected(t *testing.T) {
 		t.Fatalf("GET on lab-recoveries: got code=%d Allow=%q", gw.Code, gw.Header().Get("Allow"))
 	}
 }
+
+func TestLabRecoveryPayloadValidationRejectsUnsafeInputs(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	fakeSvc := &fakeLabRecoverySvc{}
+	tok := "test-operator-token-0123456789abcdef"
+	srv, err := New(Options{
+		ListenAddr:     ":0",
+		Logger:         logger,
+		LabRecoverySvc: fakeSvc,
+		OperatorToken:  tok,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"malformed_json", `{not-json`},
+		{"unknown_field_shell_cmd", `{"opening_event_id":"anom-1","command":"rm -rf /"}`},
+		{"oversized_body", `{"pad":"` + string(bytes.Repeat([]byte("x"), maxLabRecoveryBytes+16)) + `"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/incidents/inc-test-0001/lab-recoveries", bytes.NewReader([]byte(tc.body)))
+			req.Header.Set(operatorTokenHeader, tok)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s: got %d, want 400 (body=%s)", tc.name, rec.Code, rec.Body.String())
+			}
+		})
+	}
+	if fakeSvc.called {
+		t.Fatal("LabRecoverySvc must never be called on invalid payload")
+	}
+}

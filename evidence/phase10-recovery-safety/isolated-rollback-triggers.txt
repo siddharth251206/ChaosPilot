@@ -1,0 +1,9 @@
+=== RUN   TestLivePostgresRecoveryAtomicRollback
+--- PASS: TestLivePostgresRecoveryAtomicRollback (0.08s)
+PASS
+=== RUN   TestLivePostgresRecoveryExecAuditRollback
+--- PASS: TestLivePostgresRecoveryExecAuditRollback (0.09s)
+PASS
+=== RUN   TestLivePostgresVerificationAuditRollback
+--- PASS: TestLivePostgresVerificationAuditRollback (0.15s)
+PASS

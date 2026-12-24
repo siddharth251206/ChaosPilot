@@ -299,6 +299,90 @@ func TestLivePostgresRecoveryVerificationSuite(t *testing.T) {
 			t.Fatalf("expected INSUFFICIENT_EVIDENCE + ESCALATED on deadline expiry, got %+v err=%v", res, err)
 		}
 	})
+
+	// 4. Sustained unhealthy (BREACHED) observations fail verification and ESCALATE (never RESOLVED).
+	t.Run("sustained_unhealthy_fails_verification_and_escalates", func(t *testing.T) {
+		resetRecoveryGuards(t, ctx, db)
+		fx, _, v := seedVerifyingPipeline(t, ctx, db, repo, "v005", vcfg)
+		for i := 0; i < 3; i++ {
+			evalAt := v.MeasurementStartsAt.Add(time.Duration(5*(i+1)) * time.Second)
+			ts := float64(evalAt.Add(-1*time.Second).UnixNano()) / 1e9
+			res, err := repo.RecordVerificationObservation(ctx, RecordVerificationObservationRequest{
+				VerificationID: v.VerificationID, ExpectedVersion: v.Version,
+				MaxUnhealthyBeforeFail: 3,
+				Snapshot:               makeSnap(v.Service, evalAt, ts, 30, 1.35, 0.25, 1),
+			})
+			if err != nil {
+				t.Fatalf("breached obs %d error: %v", i+1, err)
+			}
+			if res.Observation.Classification != verifier.ObsBreached {
+				t.Fatalf("obs %d: got %s, want BREACHED", i+1, res.Observation.Classification)
+			}
+			v = res.Verification
+			if i < 2 && res.IncidentStatus != incident.StatusVerifying {
+				t.Fatalf("obs %d: incident must stay VERIFYING before threshold, got %s", i+1, res.IncidentStatus)
+			}
+			if i == 2 && (res.Verification.Status != verifier.StatusVerificationFailed || res.IncidentStatus != incident.StatusEscalated) {
+				t.Fatalf("obs 3: expected VERIFICATION_FAILED + ESCALATED, got verif=%s inc=%s", res.Verification.Status, res.IncidentStatus)
+			}
+		}
+		incAfter, err := repo.GetIncident(ctx, fx.incidentID)
+		if err != nil || incAfter.Status != incident.StatusEscalated || incAfter.ResolvedAt != nil {
+			t.Fatalf("incident must be ESCALATED with nil resolved_at, got %+v err=%v", incAfter, err)
+		}
+	})
+
+	// 5. Anomaly clearance alone while VERIFYING must NOT resolve the incident.
+	t.Run("anomaly_clearance_alone_does_not_resolve_verifying_incident", func(t *testing.T) {
+		resetRecoveryGuards(t, ctx, db)
+		fx, _, v := seedVerifyingPipeline(t, ctx, db, repo, "v006", vcfg)
+		var now time.Time
+		_ = db.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now)
+		curInc, err := repo.GetIncident(ctx, fx.incidentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clr := makeEvent(t, detection.EventAnomalyCleared, fx.service, detection.RuleHighLatencyP95, now.Add(-2*time.Second), now.Add(-1*time.Second), 0.002, 0.3, "ok")
+		if _, _, err := repo.ClearAnomaly(ctx, fx.incidentID, curInc.Version, clr); err != nil {
+			t.Fatalf("ClearAnomaly while VERIFYING: %v", err)
+		}
+		incAfter, err := repo.GetIncident(ctx, fx.incidentID)
+		if err != nil || incAfter.Status != incident.StatusVerifying || incAfter.ResolvedAt != nil {
+			t.Fatalf("anomaly clearance must NOT resolve VERIFYING incident, got %+v err=%v", incAfter, err)
+		}
+		verAfter, err := repo.GetVerificationByAction(ctx, v.ActionID)
+		if err != nil || verAfter.Status != verifier.StatusPending || verAfter.ConsecutiveHealthy != 0 {
+			t.Fatalf("verification must stay PENDING with 0 streak, got %+v err=%v", verAfter, err)
+		}
+	})
+
+	// 6. Insufficient traffic volume and stale telemetry never increment healthy streak or resolve.
+	t.Run("insufficient_volume_and_stale_telemetry_do_not_resolve", func(t *testing.T) {
+		resetRecoveryGuards(t, ctx, db)
+		fx, _, v := seedVerifyingPipeline(t, ctx, db, repo, "v007", vcfg)
+		t1 := v.MeasurementStartsAt.Add(5 * time.Second)
+		rLow, err := repo.RecordVerificationObservation(ctx, RecordVerificationObservationRequest{
+			VerificationID: v.VerificationID, ExpectedVersion: v.Version,
+			Snapshot: makeSnap(v.Service, t1, float64(t1.Add(-1*time.Second).UnixNano())/1e9, 2, 0.004, 0, 1),
+		})
+		if err != nil || rLow.Observation.Classification != verifier.ObsInsufficientTraffic || rLow.Verification.ConsecutiveHealthy != 0 {
+			t.Fatalf("expected INSUFFICIENT_TRAFFIC streak=0, got %+v err=%v", rLow, err)
+		}
+		v = rLow.Verification
+
+		t2 := t1.Add(10 * time.Second)
+		rStale, err := repo.RecordVerificationObservation(ctx, RecordVerificationObservationRequest{
+			VerificationID: v.VerificationID, ExpectedVersion: v.Version,
+			Snapshot: makeSnap(v.Service, t2, float64(t2.Add(-30*time.Second).UnixNano())/1e9, 30, 0.004, 0, 1),
+		})
+		if err != nil || rStale.Observation.Classification != verifier.ObsMissingOrStale || rStale.Verification.ConsecutiveHealthy != 0 {
+			t.Fatalf("expected MISSING_OR_STALE streak=0, got %+v err=%v", rStale, err)
+		}
+		incAfter, err := repo.GetIncident(ctx, fx.incidentID)
+		if err != nil || incAfter.Status != incident.StatusVerifying {
+			t.Fatalf("incident must stay VERIFYING, got %+v err=%v", incAfter, err)
+		}
+	})
 }
 
 // TestLivePostgresVerificationAuditRollback runs with a real BEFORE INSERT trigger on incident_events

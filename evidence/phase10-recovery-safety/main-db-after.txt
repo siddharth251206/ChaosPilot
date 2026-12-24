@@ -1,0 +1,6 @@
+   s    | budget_key | max_model_calls | reserved_calls | consumed_calls 
+--------+------------+-----------------+----------------+----------------
+ budget | global     |               6 |              0 |              5
+ counts | rows       |               2 |              1 |              1
+(2 rows)
+
