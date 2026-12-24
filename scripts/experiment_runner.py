@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
-"""ChaosPilot Reproducible Controlled Experiment Runner (Phase 10.3.2).
+"""ChaosPilot Reproducible Controlled Experiment Runner (Phase 10.4.1, v2.0).
 
-Single-scenario Python CLI (standard library only) that orchestrates one
-controlled 1000 ms payment-service dependency latency experiment by reusing the
-existing Bash scripts under scripts/ and ChaosPilot's read-only HTTP APIs.
+Standard-library-only Python 3.12+ CLI that orchestrates exactly three
+allowlisted fault-injection scenarios against the local ChaosPilot Docker
+Compose + Toxiproxy stack by reusing scripts/ helpers and read-only HTTP APIs.
 
-Design guarantees:
+Allowlisted scenarios:
+  - latency_1000ms  -> expected: (http_p95_latency)
+  - timeout_3000ms  -> expected: (http_p95_latency, http_error_ratio_5xx)
+  - disconnect      -> expected: (http_error_ratio_5xx)
+
+Safety guarantees:
   - Safe dry-run by default; actual fault injection requires --execute.
   - Loopback-only local lab endpoints; refuses non-local hosts.
   - Never starts containers, alters budgets, enables recovery, or modifies .env.
   - Never duplicates detection or incident correlation logic.
-  - Refuses to overwrite existing evidence directories.
+  - Never calls broad fault-clear.sh; uses inspect-first targeted DELETE for
+    latency/timeout toxics and identity-verified proxy re-enable for disconnect.
+  - Refuses to overwrite existing evidence directories or follow symlinks.
   - Serializes runs via a local POSIX flock file (cannot block out-of-band edits).
   - Writes manifest.json atomically after every phase so failures stay recorded.
-  - Strict per-trial metrics: never fabricates TTD/MTTR averages or treats
-    anomaly clearance as verified incident resolution.
+  - Strict per-trial metrics (schema_version 2.0): never alters archived v1.0
+    summaries, never fabricates MTTD/MTTR averages, and never treats anomaly
+    clearance as verified incident resolution.
 """
 
 from __future__ import annotations
@@ -37,13 +45,19 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-RUNNER_VERSION = "1.0"
+RUNNER_VERSION = "2.0"
+SUMMARY_SCHEMA_VERSION = "2.0"
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MANAGED_TOXIC_PREFIX = "chaospilot-"
 REQUIRED_FALSE_FLAGS = (
     "CHAOSPILOT_AUTO_DISPATCH_ENABLED",
     "CHAOSPILOT_RECOVERY_ENABLED",
     "CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED",
+)
+OWNERSHIP_NOTE = "matching configuration alone cannot prove ownership against concurrent out-of-band modifications"
+TOXIPROXY_CAS_NOTE = (
+    "Toxiproxy API lacks atomic compare-and-swap (CAS); concurrent out-of-band "
+    "modifications between GET inspection and DELETE/POST cannot be prevented."
 )
 
 # Exit codes (documented in scripts/README.md)
@@ -61,18 +75,49 @@ EXIT_INTERRUPTED = 18
 EXIT_INTERNAL_ERROR = 19
 EXIT_OPERATOR_INTERVENTION = 20
 
-SCENARIO_LATENCY_1000MS = {
-    "name": "latency_1000ms",
-    "proxy": "payment-service",
-    "toxic_name": "chaospilot-latency",
-    "toxic_type": "latency",
-    "stream": "downstream",
-    "mode": "latency",
-    "latency_ms": 1000,
-    "jitter_ms": 0,
-    "toxicity": "1.0",
-    "expected_service": "order-service",
-    "expected_rule": "http_p95_latency",
+SCENARIOS: dict[str, dict[str, Any]] = {
+    "latency_1000ms": {
+        "name": "latency_1000ms",
+        "proxy": "payment-service",
+        "mode": "latency",
+        "toxic_name": "chaospilot-latency",
+        "toxic_type": "latency",
+        "stream": "downstream",
+        "latency_ms": 1000,
+        "jitter_ms": 0,
+        "toxicity": "1.0",
+        "expected_service": "order-service",
+        "expected_rules": ["http_p95_latency"],
+        "expected_fault_http_codes": [201],
+    },
+    "timeout_3000ms": {
+        "name": "timeout_3000ms",
+        "proxy": "payment-service",
+        "mode": "timeout",
+        "toxic_name": "chaospilot-latency",
+        "toxic_type": "latency",
+        "stream": "downstream",
+        "latency_ms": 3000,
+        "jitter_ms": 0,
+        "toxicity": "1.0",
+        "expected_service": "order-service",
+        "expected_rules": ["http_p95_latency", "http_error_ratio_5xx"],
+        "expected_fault_http_codes": [201, 504],
+    },
+    "disconnect": {
+        "name": "disconnect",
+        "proxy": "payment-service",
+        "mode": "disconnect",
+        "toxic_name": None,
+        "toxic_type": None,
+        "stream": None,
+        "latency_ms": None,
+        "jitter_ms": None,
+        "toxicity": None,
+        "expected_service": "order-service",
+        "expected_rules": ["http_error_ratio_5xx"],
+        "expected_fault_http_codes": [201, 502],
+    },
 }
 
 PROMETHEUS_QUERIES: dict[str, str] = {
@@ -106,6 +151,15 @@ _REQUEST_LINE_RE = re.compile(
 _EXP_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{2,80}$")
 
 
+def get_scenario(name: str) -> dict[str, Any]:
+    if name not in SCENARIOS:
+        raise ValueError(f"unsupported scenario {name!r}; allowlisted scenarios: {sorted(SCENARIOS)}")
+    sc = dict(SCENARIOS[name])
+    sc["expected_rules"] = list(sc["expected_rules"])
+    sc["expected_fault_http_codes"] = list(sc["expected_fault_http_codes"])
+    return sc
+
+
 def format_utc(dt: datetime) -> str:
     return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
@@ -126,7 +180,7 @@ def parse_utc(value: str | None) -> datetime | None:
 
 
 def parse_utc_ns(value: str | None) -> int | None:
-    """Parse RFC 3339 timestamps preserving full nanosecond precision (no 6-digit truncation)."""
+    """Parse RFC 3339 timestamps preserving full nanosecond precision."""
     if not value:
         return None
     s = value.strip()
@@ -166,27 +220,7 @@ def parse_float_or_none(raw: str) -> float | None:
         return None
 
 
-def parse_traffic_summary(text: str) -> dict[str, Any]:
-    """Parse traffic log with explicit provenance and completeness guarantees.
-
-    Provenance values:
-      - "script_summary": emitted by generate-traffic.sh summary footer.
-      - "derived_from_records": footer absent; derived strictly from complete
-        per-request records (elapsed_s and effective_rps remain null, never fabricated).
-      - "unavailable": empty log or zero complete per-request records and no footer.
-    """
-    if not text or not text.strip():
-        return {
-            "available": False,
-            "provenance": "unavailable",
-            "completeness": "unavailable",
-            "unavailable_reason": "traffic_log_empty",
-            "malformed_or_ignored_lines": 0,
-            "duplicate_request_ids": 0,
-            "terminated_marker_seen": False,
-        }
-
-    # Scan per-request records in all cases so duplicates/malformed lines are visible.
+def _parse_traffic_records(text: str) -> tuple[list[tuple[str, int, str, int, str, float]], int, int, bool]:
     valid_records: list[tuple[str, int, str, int, str, float]] = []
     seen_req_ids: set[str] = set()
     dup_req_ids = 0
@@ -218,16 +252,31 @@ def parse_traffic_summary(text: str) -> dict[str, Any]:
             dup_req_ids += 1
         seen_req_ids.add(req_id)
         valid_records.append((ts_str, int(seq_s), req_id, int(code_s), outcome, float(lat_s)))
+    return valid_records, dup_req_ids, malformed_lines, terminated_seen
 
-    # 1. Preferred: official script summary footer.
+
+def parse_traffic_summary(text: str) -> dict[str, Any]:
+    """Parse traffic log with explicit provenance and completeness guarantees."""
+    if not text or not text.strip():
+        return {
+            "available": False,
+            "provenance": "unavailable",
+            "completeness": "unavailable",
+            "unavailable_reason": "traffic_log_empty",
+            "malformed_or_ignored_lines": 0,
+            "duplicate_request_ids": 0,
+            "terminated_marker_seen": False,
+        }
+
+    valid_records, dup_req_ids, malformed_lines, terminated_seen = _parse_traffic_records(text)
     counts = _SUMMARY_COUNTS_RE.search(text)
     timing = _SUMMARY_TIMING_RE.search(text)
     if counts:
-        has_anomalies = malformed_lines > 0 or dup_req_ids > 0 or timing is None
+        has_issues = malformed_lines > 0 or dup_req_ids > 0 or timing is None
         out: dict[str, Any] = {
             "available": True,
             "provenance": "script_summary",
-            "completeness": "partial" if has_anomalies else "complete",
+            "completeness": "partial" if has_issues else "complete",
             "total": int(counts.group(1)),
             "http_2xx": int(counts.group(2)),
             "http_402": int(counts.group(3)),
@@ -262,7 +311,6 @@ def parse_traffic_summary(text: str) -> dict[str, Any]:
             out["effective_rps_unavailable_reason"] = "summary_timing_line_missing"
         return out
 
-    # 2. Fallback: derive strictly from complete per-request records.
     if not valid_records:
         return {
             "available": False,
@@ -278,7 +326,9 @@ def parse_traffic_summary(text: str) -> dict[str, Any]:
     status_counts: dict[str, int] = {}
     http_latencies: list[float] = []
     record_ns: list[int] = []
-    for ts_str, _, _, code, outcome, lat_ms in valid_records:
+    unique_ids: set[str] = set()
+    for ts_str, _, req_id, code, outcome, lat_ms in valid_records:
+        unique_ids.add(req_id)
         ns = parse_utc_ns(ts_str)
         if ns is not None:
             record_ns.append(ns)
@@ -317,7 +367,7 @@ def parse_traffic_summary(text: str) -> dict[str, Any]:
         "completeness": "partial",
         "unavailable_reason": "script_summary_footer_missing",
         "total": len(valid_records),
-        "unique_request_ids": len(seen_req_ids),
+        "unique_request_ids": len(unique_ids),
         "duplicate_request_ids": dup_req_ids,
         "malformed_or_ignored_lines": malformed_lines,
         "terminated_marker_seen": terminated_seen,
@@ -335,6 +385,119 @@ def parse_traffic_summary(text: str) -> dict[str, Any]:
         "latency_ms_min": round(min(http_latencies), 2) if http_latencies else None,
         "latency_ms_avg": round(sum(http_latencies) / len(http_latencies), 2) if http_latencies else None,
         "latency_ms_max": round(max(http_latencies), 2) if http_latencies else None,
+    }
+
+
+def _empty_phase_bucket() -> dict[str, Any]:
+    return {
+        "total": 0,
+        "http_2xx": 0,
+        "http_5xx": 0,
+        "transport_errors": 0,
+        "expected_fault_responses": 0,
+        "unexpected_responses": 0,
+        "http_status_counts": {},
+    }
+
+
+def evaluate_traffic_by_phase(
+    text: str,
+    *,
+    inject_begin_at: str | None,
+    inject_end_at: str | None,
+    clear_begin_at: str | None,
+    clear_end_at: str | None,
+    expected_fault_http_codes: list[int],
+) -> dict[str, Any]:
+    """Segment traffic.log records strictly using request initiation + duration intervals.
+
+    In generate-traffic.sh, `ts` is captured at request INITIATION with whole-second
+    granularity before curl runs for `latency_ms`. Each record therefore spans:
+      start_min = ts_s * 1e9
+      start_max = ts_s * 1e9 + 999_999_999
+      end_max   = start_max + latency_ms * 1e6
+
+    A record is placed in baseline/fault/post_fault ONLY when its entire possible
+    execution interval lies strictly within that phase; any overlap with injection
+    or removal windows is classified under `ambiguous_boundary`.
+    """
+    if not text or not text.strip():
+        return {"available": False, "unavailable_reason": "traffic_log_empty"}
+
+    ib_ns = parse_utc_ns(inject_begin_at)
+    ie_ns = parse_utc_ns(inject_end_at)
+    cb_ns = parse_utc_ns(clear_begin_at)
+    ce_ns = parse_utc_ns(clear_end_at)
+    if ib_ns is None or ie_ns is None:
+        return {"available": False, "unavailable_reason": "injection_timestamps_unavailable"}
+
+    allowed_fault_codes = set(expected_fault_http_codes)
+    valid_records, _, _, _ = _parse_traffic_records(text)
+    if not valid_records:
+        return {"available": False, "unavailable_reason": "no_valid_traffic_records"}
+
+    buckets = {
+        "baseline": _empty_phase_bucket(),
+        "fault": _empty_phase_bucket(),
+        "post_fault": _empty_phase_bucket(),
+        "ambiguous_boundary": _empty_phase_bucket(),
+    }
+
+    for ts_str, _, _, code, outcome, lat_ms in valid_records:
+        ts_ns = parse_utc_ns(ts_str)
+        if ts_ns is None:
+            continue
+        start_min = (ts_ns // 1_000_000_000) * 1_000_000_000
+        start_max = start_min + 999_999_999
+        lat_ns = round(lat_ms * 1_000_000.0)
+        end_max = start_max + max(0, lat_ns)
+
+        if end_max < ib_ns:
+            phase = "baseline"
+        elif start_min > ie_ns and (cb_ns is None or end_max < cb_ns):
+            phase = "fault"
+        elif ce_ns is not None and start_min > ce_ns:
+            phase = "post_fault"
+        else:
+            phase = "ambiguous_boundary"
+
+        b = buckets[phase]
+        b["total"] += 1
+        is_transport = outcome.startswith(("transport_error", "unexpected_http_"))
+        if is_transport:
+            b["transport_errors"] += 1
+            b["unexpected_responses"] += 1
+        else:
+            k = str(code)
+            b["http_status_counts"][k] = b["http_status_counts"].get(k, 0) + 1
+            if 200 <= code < 300:
+                b["http_2xx"] += 1
+            elif 500 <= code < 600:
+                b["http_5xx"] += 1
+            if phase == "fault":
+                if code in allowed_fault_codes:
+                    b["expected_fault_responses"] += 1
+                else:
+                    b["unexpected_responses"] += 1
+            elif phase in ("baseline", "post_fault") and code not in (200, 201):
+                b["unexpected_responses"] += 1
+
+    return {
+        "available": True,
+        "timestamp_granularity": "whole_second",
+        "timestamp_semantics": "request_initiation_whole_second_plus_latency_ms",
+        "expected_fault_http_codes": sorted(allowed_fault_codes),
+        "boundaries_utc": {
+            "fault_inject_begin_at": inject_begin_at,
+            "fault_inject_end_at": inject_end_at,
+            "fault_clear_begin_at": clear_begin_at,
+            "fault_clear_end_at": clear_end_at,
+        },
+        "phases": buckets,
+        "note": (
+            "Each request spans [ts_floor, ts_floor+999.999999ms+latency_ms]; any request "
+            "whose possible interval overlaps injection or removal boundaries is placed in ambiguous_boundary."
+        ),
     }
 
 
@@ -377,6 +540,7 @@ class Clock(Protocol):
 class HttpClient(Protocol):
     def get_json(self, url: str, timeout_s: float) -> tuple[int, Any]: ...
     def delete(self, url: str, timeout_s: float) -> tuple[int, str]: ...
+    def post_json(self, url: str, payload: dict[str, Any], timeout_s: float) -> tuple[int, str]: ...
 
 
 class TrafficProcess(Protocol):
@@ -432,9 +596,17 @@ class UrllibHttpClient:
                 body = {"raw": raw}
             return exc.code, body
 
-
     def delete(self, url: str, timeout_s: float) -> tuple[int, str]:
         req = urllib.request.Request(url, method="DELETE")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                return resp.status, resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode("utf-8", errors="replace")
+
+    def post_json(self, url: str, payload: dict[str, Any], timeout_s: float) -> tuple[int, str]:
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 return resp.status, resp.read().decode("utf-8", errors="replace")
@@ -484,13 +656,7 @@ class _SubprocessTrafficHandle:
 class SubprocessCommandRunner:
     def run(self, argv: list[str], timeout_s: float) -> CommandResult:
         try:
-            proc = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
-                check=False,
-            )
+            proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False)
             return CommandResult(proc.returncode, proc.stdout, proc.stderr, timed_out=False)
         except subprocess.TimeoutExpired as exc:
             out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
@@ -500,12 +666,7 @@ class SubprocessCommandRunner:
     def start_traffic(self, argv: list[str], log_path: Path) -> TrafficProcess:
         log_file = open(log_path, "w", encoding="utf-8", buffering=1)  # noqa: SIM115
         try:
-            proc = subprocess.Popen(
-                argv,
-                stdout=log_file,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            proc = subprocess.Popen(argv, stdout=log_file, stderr=subprocess.STDOUT, start_new_session=True)
         except Exception:
             log_file.close()
             raise
@@ -544,6 +705,7 @@ class FlockLockManager:
 class RunnerConfig:
     repo_root: Path
     evidence_root: Path
+    scenario_name: str = "latency_1000ms"
     experiment_id: str | None = None
     execute: bool = False
     api_url: str = "http://127.0.0.1:8080"
@@ -561,7 +723,13 @@ class RunnerConfig:
     traffic_max_duration_s: int = 600
     http_timeout_s: float = 5.0
     command_timeout_s: float = 15.0
-    scenario: dict[str, Any] = field(default_factory=lambda: dict(SCENARIO_LATENCY_1000MS))
+    scenario: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if not self.scenario:
+            self.scenario = get_scenario(self.scenario_name)
+        else:
+            self.scenario_name = str(self.scenario.get("name", self.scenario_name))
 
     def validate(self) -> None:
         self.api_url = validate_local_url("api_url", self.api_url)
@@ -582,8 +750,9 @@ class RunnerConfig:
             candidate = (root_resolved / self.experiment_id).resolve()
             if candidate.parent != root_resolved or candidate == root_resolved:
                 raise ValueError(f"experiment_id {self.experiment_id!r} escapes evidence_root")
-        if self.scenario.get("name") != "latency_1000ms":
-            raise ValueError(f"unsupported scenario {self.scenario.get('name')!r}; only 'latency_1000ms' is allowlisted")
+        expected = get_scenario(self.scenario_name)
+        if self.scenario != expected:
+            raise ValueError(f"scenario config for {self.scenario_name!r} does not match allowlisted definition")
         for label, val in (
             ("baseline_duration_s", self.baseline_duration_s),
             ("detection_timeout_s", self.detection_timeout_s),
@@ -625,11 +794,16 @@ class ExperimentRunner:
         self._timeline_path: Path | None = None
         self._traffic_proc: TrafficProcess | None = None
         self._traffic_log_path: Path | None = None
+        self._initial_proxy: dict[str, Any] | None = None
         self._injection_attempted = False
         self._injection_confirmed = False
         self._injection_ambiguous = False
         self._cleanup_completed = False
         self._fault_clear_end_at: str | None = None
+        self._detected_episodes: dict[str, dict[str, Any]] = {}
+        self._missing_expected_rules: list[str] = list(cfg.scenario.get("expected_rules", []))
+        self._unexpected_anomalies: list[dict[str, Any]] = []
+        self._duplicate_anomalies: list[dict[str, Any]] = []
 
     def request_stop(self, signum: int) -> None:
         try:
@@ -663,15 +837,26 @@ class ExperimentRunner:
                 f"received {self.interrupted_signal}; running best-effort cleanup",
             )
 
+    def _default_exp_id(self) -> str:
+        slug = self.cfg.scenario["name"].replace("_", "-")
+        return f"exp-{slug}-{self.deps.clock.now_utc().strftime('%Y%m%dT%H%M%SZ')}"
+
     def build_plan(self) -> dict[str, Any]:
-        exp_id = self.cfg.experiment_id or f"exp-latency-{self.deps.clock.now_utc().strftime('%Y%m%dT%H%M%SZ')}"
+        exp_id = self.cfg.experiment_id or self._default_exp_id()
+        sc = self.cfg.scenario
+        cleanup_step = (
+            "restore_proxy_and_verify (inspect state, verify exact name/listen/upstream & zero toxics of any kind, POST enabled=true; never broad fault-clear.sh)"
+            if sc["mode"] == "disconnect"
+            else f"remove_fault_and_verify (inspect state, validate exact {sc['toxic_name']} spec, DELETE only {sc['toxic_name']}; never broad fault-clear.sh or --enable-proxy)"
+        )
         return {
             "mode": "dry_run",
             "runner_version": RUNNER_VERSION,
+            "summary_schema_version": SUMMARY_SCHEMA_VERSION,
             "experiment_id": exp_id,
             "evidence_dir": str(self.cfg.evidence_root / exp_id),
             "lock_path": str(self.cfg.lock_path),
-            "scenario": self.cfg.scenario,
+            "scenario": sc,
             "endpoints": {
                 "api_url": self.cfg.api_url,
                 "prometheus_url": self.cfg.prometheus_url,
@@ -689,14 +874,14 @@ class ExperimentRunner:
             },
             "steps": [
                 "acquire_flock",
-                "preflight (readyz, prometheus targets, toxiproxy clean & enabled, safety flags false, 0 active anomalies)",
+                "preflight (readyz, prometheus targets, capture initial proxy identity & verify enabled/clean, safety flags false, 0 active anomalies)",
                 "init_evidence_dir (exclusive mkdir, git commit, initial manifest)",
                 "healthy_baseline (start generate-traffic.sh, require healthy traffic & 0 new anomalies)",
-                "inject_fault (fault-inject.sh latency --latency-ms 1000 --jitter-ms 0 --toxicity 1.0)",
-                "await_detection (poll read-only incidents/anomalies APIs by opening_event_id)",
-                "remove_fault_and_verify (inspect state, validate exact toxic spec, DELETE only chaospilot-latency; never broad fault-clear.sh or --enable-proxy)",
-                "await_clearance (continue traffic until clearing_event_id/cleared_at observed)",
-                "stop_owned_traffic_and_capture_evidence (reliability report, prometheus range exports, bounded API logs, summary.json)",
+                f"inject_fault (fault-inject.sh {sc['mode']})",
+                f"await_detection (keep fault active until ALL expected rules open: {sc['expected_rules']})",
+                cleanup_step,
+                "await_clearance (track clearance independently for each detected episode)",
+                "stop_owned_traffic_and_capture_evidence (per-episode reliability reports, prometheus range exports, bounded API logs, phase traffic analysis, v2.0 summary.json)",
             ],
             "note": "Dry-run performs zero mutations, creates no directories, and sends no traffic. Pass --execute to run.",
         }
@@ -714,38 +899,35 @@ class ExperimentRunner:
         exit_code = EXIT_OK
         classification = "COMPLETED"
         error_msg: str | None = None
-        exp_id = self.cfg.experiment_id or f"exp-latency-{self.deps.clock.now_utc().strftime('%Y%m%dT%H%M%SZ')}"
+        exp_id = self.cfg.experiment_id or self._default_exp_id()
 
         try:
-            # Phase A: Preflight (strictly read-only before creating evidence dir)
             preflight = self._preflight()
-            # Phase B: Evidence initialization (exclusive directory — refuses overwrite)
+            self._initial_proxy = preflight["proxy_initial"]
             self._init_evidence(exp_id, preflight)
 
             known_openings: set[str] = set(preflight["known_opening_event_ids"])
             self._manifest["baseline_known_opening_count"] = len(known_openings)
             self._save_manifest()
 
-            # Phase C: Healthy baseline
             baseline_info = self._run_baseline(known_openings)
             self._manifest["phases"]["baseline"] = baseline_info
             self._save_manifest()
 
-            # Phase D: Fault injection and detection
             fault_info = self._inject_fault()
             self._manifest["phases"]["injection"] = fault_info
             self._save_manifest()
 
-            detected = self._await_detection(known_openings)
-            self._manifest["phases"]["detection"] = detected
-            self._manifest["incident_id"] = detected["incident_id"]
-            self._manifest["opening_event_id"] = detected["opening_event_id"]
+            detection_info = self._await_detection(known_openings)
+            self._manifest["phases"]["detection"] = detection_info
+            self._sync_episode_fields()
             self._save_manifest()
 
-            # Capture reliability report shortly after detection (best-effort)
-            self._capture_reliability_report(detected["incident_id"], detected["opening_event_id"], "reliability-at-detection.json")
+            for ep in self._detected_episodes.values():
+                self._capture_reliability_report(
+                    ep["incident_id"], ep["opening_event_id"], f"reliability-at-detection-{ep['rule_id']}.json"
+                )
 
-            # Phase E: Remove managed fault, verify proxy clean, observe anomaly clearance
             cleanup_info = self._cleanup_fault(phase_label="fault_removal")
             self._manifest["phases"]["cleanup"] = cleanup_info
             self._save_manifest()
@@ -754,17 +936,20 @@ class ExperimentRunner:
                     raise ExperimentRunnerError(
                         EXIT_OPERATOR_INTERVENTION,
                         "OPERATOR_INTERVENTION_REQUIRED",
-                        cleanup_info.get("reason")
-                        or "cleanup refused or unverified; operator intervention required",
+                        cleanup_info.get("reason") or "cleanup refused or unverified; operator intervention required",
                     )
                 raise ExperimentRunnerError(
                     EXIT_CLEANUP_FAILED,
                     "CLEANUP_FAILED",
-                    "managed fault removal could not be verified clean; do not assume environment is safe",
+                    "managed fault cleanup could not be verified clean; do not assume environment is safe",
                 )
 
-            cleared = self._await_clearance(detected["incident_id"], detected["opening_event_id"], known_openings | {detected["opening_event_id"]})
-            self._manifest["phases"]["clearance"] = cleared
+            all_seen = known_openings | {ep["opening_event_id"] for ep in self._detected_episodes.values()}
+            all_seen |= {a["opening_event_id"] for a in self._unexpected_anomalies if a.get("opening_event_id")}
+            all_seen |= {a["opening_event_id"] for a in self._duplicate_anomalies if a.get("opening_event_id")}
+            clearance_info = self._await_clearance(all_seen)
+            self._manifest["phases"]["clearance"] = clearance_info
+            self._sync_episode_fields()
             self._save_manifest()
 
         except ExperimentRunnerError as exc:
@@ -772,16 +957,17 @@ class ExperimentRunner:
             classification = exc.classification
             error_msg = str(exc)
             if self._exp_dir is not None:
+                self._sync_episode_fields()
                 self._event("error", classification, message=error_msg, exit_code=exit_code)
         except Exception as exc:  # noqa: BLE001
             exit_code = EXIT_INTERNAL_ERROR
             classification = "INTERNAL_ERROR"
             error_msg = f"{type(exc).__name__}: {exc}"
             if self._exp_dir is not None:
+                self._sync_episode_fields()
                 self._event("error", classification, message=error_msg, exit_code=exit_code)
         finally:
             try:
-                # Best-effort cleanup of fault (if attempted and not yet verified clean) & owned traffic process.
                 if self._injection_attempted and not self._cleanup_completed:
                     try:
                         cinfo = self._cleanup_fault(phase_label="finally_cleanup")
@@ -789,8 +975,7 @@ class ExperimentRunner:
                             self._manifest.setdefault("phases", {})["cleanup"] = cinfo
                         if not cinfo["verified_clean"]:
                             self._manifest["cleanup_warning"] = (
-                                cinfo.get("reason")
-                                or "managed fault state is NOT verified clean; inspect Toxiproxy manually"
+                                cinfo.get("reason") or "managed fault state is NOT verified clean; inspect Toxiproxy manually"
                             )
                             if cinfo.get("operator_intervention_required"):
                                 self._manifest["operator_intervention_required"] = True
@@ -808,9 +993,7 @@ class ExperimentRunner:
                             "ambiguous_ownership": self._injection_ambiguous,
                             "error": str(cexc),
                         }
-                        self._manifest["cleanup_warning"] = (
-                            "cleanup raised an exception; do not assume Toxiproxy is clean"
-                        )
+                        self._manifest["cleanup_warning"] = "cleanup raised an exception; do not assume Toxiproxy is clean"
                         self._manifest["operator_intervention_required"] = True
                         exit_code = EXIT_OPERATOR_INTERVENTION
                         classification = "OPERATOR_INTERVENTION_REQUIRED"
@@ -824,8 +1007,6 @@ class ExperimentRunner:
                     if error_msg:
                         self._manifest["error"] = error_msg
                     self._manifest["finished_at"] = self._now_iso()
-
-                    # Phase F: Post-run evidence capture (best-effort, never masks original exit code)
                     self._capture_post_evidence()
                     summary = self._build_summary(classification, exit_code, error_msg)
                     self._manifest["evidence_completeness"] = summary["evidence_completeness"]
@@ -837,6 +1018,7 @@ class ExperimentRunner:
         if self._exp_dir is not None:
             return exit_code, {
                 "experiment_id": exp_id,
+                "scenario": self.cfg.scenario["name"],
                 "status": classification,
                 "exit_code": exit_code,
                 "error": error_msg,
@@ -847,19 +1029,32 @@ class ExperimentRunner:
             }
         return exit_code, {
             "experiment_id": exp_id,
+            "scenario": self.cfg.scenario["name"],
             "status": classification,
             "exit_code": exit_code,
             "error": error_msg,
         }
 
+    def _sync_episode_fields(self) -> None:
+        ordered = sorted(self._detected_episodes.values(), key=lambda e: (e.get("opened_at") or "", e.get("rule_id") or ""))
+        self._manifest["episodes"] = ordered
+        self._manifest["missing_expected_rules"] = list(self._missing_expected_rules)
+        self._manifest["unexpected_anomalies"] = list(self._unexpected_anomalies)
+        self._manifest["duplicate_anomalies"] = list(self._duplicate_anomalies)
+        inc_ids = sorted({e["incident_id"] for e in ordered if e.get("incident_id")})
+        self._manifest["incident_ids"] = inc_ids
+        self._manifest["correlated_into_single_incident"] = (len(inc_ids) == 1) if ordered else None
+        if len(inc_ids) == 1:
+            self._manifest["incident_id"] = inc_ids[0]
+        if ordered:
+            self._manifest["opening_event_id"] = ordered[0]["opening_event_id"]
+
     # --- Phase A: Preflight ---
     def _preflight(self) -> dict[str, Any]:
-        # 1. API readiness
         code, ready_body = self.deps.http.get_json(f"{self.cfg.api_url}/readyz", self.cfg.http_timeout_s)
         if code != 200 or not isinstance(ready_body, dict) or ready_body.get("status") != "ready":
             raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"API /readyz not ready (HTTP {code}: {ready_body})")
 
-        # 2. Prometheus targets up
         code, tgt_body = self.deps.http.get_json(f"{self.cfg.prometheus_url}/api/v1/targets", self.cfg.http_timeout_s)
         if code != 200 or not isinstance(tgt_body, dict) or tgt_body.get("status") != "success":
             raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"Prometheus targets check failed (HTTP {code})")
@@ -871,7 +1066,6 @@ class ExperimentRunner:
                     EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"Prometheus target {job!r} is not up (state={target_health.get(job)!r})"
                 )
 
-        # 3. Toxiproxy enabled with zero existing toxics (via existing fault-status.sh)
         proxy = self.cfg.scenario["proxy"]
         status_res = self.deps.commands.run(
             [str(self._scripts_dir() / "fault-status.sh"), "--url", self.cfg.toxiproxy_url, "--proxy", proxy, "--json"],
@@ -890,11 +1084,7 @@ class ExperimentRunner:
             names = [t.get("name", "<unknown>") for t in toxics if isinstance(t, dict)]
             raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"Toxiproxy proxy {proxy!r} has existing toxics: {names}")
 
-        # 4. Verify running API safety flags are explicitly false (never record other env vars!)
-        env_res = self.deps.commands.run(
-            ["docker", "exec", self.cfg.api_container, "env"],
-            self.cfg.command_timeout_s,
-        )
+        env_res = self.deps.commands.run(["docker", "exec", self.cfg.api_container, "env"], self.cfg.command_timeout_s)
         if env_res.returncode != 0:
             raise ExperimentRunnerError(
                 EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"failed to inspect running API safety flags: {env_res.stderr.strip()}"
@@ -909,12 +1099,9 @@ class ExperimentRunner:
         for key in REQUIRED_FALSE_FLAGS:
             if flags.get(key) != "false":
                 raise ExperimentRunnerError(
-                    EXIT_PREFLIGHT_FAILED,
-                    "PREFLIGHT_FAILED",
-                    f"unsafe or missing runtime flag {key}={flags.get(key)!r} (must be 'false')",
+                    EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"unsafe or missing runtime flag {key}={flags.get(key)!r} (must be 'false')"
                 )
 
-        # 5. Refuse if unresolved active anomaly episodes exist (allow historical OPEN incidents with 0 active episodes!)
         incidents = self._list_all_incidents()
         active_episodes = [inc for inc in incidents if int(inc.get("active_anomaly_count", 0)) > 0]
         if active_episodes:
@@ -934,12 +1121,17 @@ class ExperimentRunner:
 
         git_res = self.deps.commands.run(["git", "-C", str(self.cfg.repo_root), "rev-parse", "HEAD"], self.cfg.command_timeout_s)
         git_commit = git_res.stdout.strip() if git_res.returncode == 0 else "unknown"
-
         return {
             "checked_at": self._now_iso(),
             "api_ready": True,
             "prometheus_targets": target_health,
             "proxy_initial": proxy_state,
+            "proxy_identity": {
+                "name": proxy_state.get("name"),
+                "listen": proxy_state.get("listen"),
+                "upstream": proxy_state.get("upstream"),
+                "enabled": proxy_state.get("enabled"),
+            },
             "safety_flags": flags,
             "incident_count": len(incidents),
             "active_anomaly_count": 0,
@@ -952,14 +1144,10 @@ class ExperimentRunner:
         root_resolved = self.cfg.evidence_root.resolve()
         raw_target = root_resolved / exp_id
         if raw_target.is_symlink():
-            raise ExperimentRunnerError(
-                EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"evidence path must not be a symlink: {raw_target}"
-            )
+            raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"evidence path must not be a symlink: {raw_target}")
         exp_dir = raw_target.resolve()
         if exp_dir.parent != root_resolved or exp_dir == root_resolved:
-            raise ExperimentRunnerError(
-                EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"experiment_id {exp_id!r} escapes evidence_root"
-            )
+            raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "PREFLIGHT_FAILED", f"experiment_id {exp_id!r} escapes evidence_root")
         try:
             exp_dir.mkdir(parents=True, exist_ok=False)
         except FileExistsError as exc:
@@ -973,7 +1161,7 @@ class ExperimentRunner:
 
         started = self._now_iso()
         self._manifest = {
-            "schema_version": "1.0",
+            "schema_version": SUMMARY_SCHEMA_VERSION,
             "runner_version": RUNNER_VERSION,
             "experiment_id": exp_id,
             "status": "RUNNING",
@@ -981,6 +1169,7 @@ class ExperimentRunner:
             "updated_at": started,
             "git_commit": preflight["git_commit"],
             "scenario": self.cfg.scenario,
+            "expected_rules": list(self.cfg.scenario["expected_rules"]),
             "endpoints": {
                 "api_url": self.cfg.api_url,
                 "prometheus_url": self.cfg.prometheus_url,
@@ -994,19 +1183,18 @@ class ExperimentRunner:
                 "clearance_timeout_s": self.cfg.clearance_timeout_s,
                 "poll_interval_s": self.cfg.poll_interval_s,
             },
-            "preflight": {
-                k: v for k, v in preflight.items() if k not in ("proxy_initial", "known_opening_event_ids")
-            },
+            "preflight": {k: v for k, v in preflight.items() if k not in ("proxy_initial", "known_opening_event_ids")},
             "phases": {},
             "limitations": [
                 "Best-effort cleanup cannot run after SIGKILL, OOM kill, or host power loss.",
                 "Local flock serializes runner instances only; it cannot prevent out-of-band Toxiproxy modifications.",
-                "Matching toxic configuration alone cannot prove ownership against concurrent out-of-band modifications.",
+                OWNERSHIP_NOTE,
+                TOXIPROXY_CAS_NOTE,
                 "Ground-truth fault timestamps live in this manifest only, never fabricated in the reliability API.",
             ],
         }
         self._save_manifest()
-        self._event("init", "evidence_initialized", experiment_id=exp_id, git_commit=preflight["git_commit"])
+        self._event("init", "evidence_initialized", experiment_id=exp_id, scenario=self.cfg.scenario["name"], git_commit=preflight["git_commit"])
 
     # --- Phase C: Healthy baseline ---
     def _run_baseline(self, known_openings: set[str]) -> dict[str, Any]:
@@ -1026,8 +1214,6 @@ class ExperimentRunner:
 
         start_mono = self.deps.clock.monotonic()
         deadline_mono = start_mono + self.cfg.baseline_duration_s
-        baseline_anomalies: list[dict[str, Any]] = []
-
         while True:
             self._check_interrupted()
             if self._traffic_proc.poll() is not None:
@@ -1036,22 +1222,14 @@ class ExperimentRunner:
                 )
             new_anoms = self._find_new_anomalies(known_openings)
             if new_anoms:
-                baseline_anomalies.extend(new_anoms)
                 self._event("baseline", "unexpected_baseline_anomaly", count=len(new_anoms))
                 raise ExperimentRunnerError(
-                    EXIT_BASELINE_FAILED,
-                    "BASELINE_FAILED",
-                    f"{len(new_anoms)} anomaly opening(s) occurred during healthy baseline",
+                    EXIT_BASELINE_FAILED, "BASELINE_FAILED", f"{len(new_anoms)} anomaly opening(s) occurred during healthy baseline"
                 )
             _, cur_errs = self._inspect_traffic_log()
             if cur_errs > 0:
-                raise ExperimentRunnerError(
-                    EXIT_BASELINE_FAILED,
-                    "BASELINE_FAILED",
-                    f"baseline recorded {cur_errs} failed/non-2xx request(s)",
-                )
-            elapsed = self.deps.clock.monotonic() - start_mono
-            if elapsed >= self.cfg.baseline_duration_s:
+                raise ExperimentRunnerError(EXIT_BASELINE_FAILED, "BASELINE_FAILED", f"baseline recorded {cur_errs} failed/non-2xx request(s)")
+            if self.deps.clock.monotonic() - start_mono >= self.cfg.baseline_duration_s:
                 break
             remaining = deadline_mono - self.deps.clock.monotonic()
             self.deps.clock.sleep(min(self.cfg.poll_interval_s, max(0.0, remaining)))
@@ -1059,16 +1237,10 @@ class ExperimentRunner:
         req_count, err_count = self._inspect_traffic_log()
         if req_count < self.cfg.baseline_min_requests:
             raise ExperimentRunnerError(
-                EXIT_BASELINE_FAILED,
-                "BASELINE_FAILED",
-                f"insufficient baseline traffic: {req_count} < {self.cfg.baseline_min_requests}",
+                EXIT_BASELINE_FAILED, "BASELINE_FAILED", f"insufficient baseline traffic: {req_count} < {self.cfg.baseline_min_requests}"
             )
         if err_count > 0:
-            raise ExperimentRunnerError(
-                EXIT_BASELINE_FAILED,
-                "BASELINE_FAILED",
-                f"baseline recorded {err_count} failed/non-2xx request(s)",
-            )
+            raise ExperimentRunnerError(EXIT_BASELINE_FAILED, "BASELINE_FAILED", f"baseline recorded {err_count} failed/non-2xx request(s)")
 
         finished_at = self._now_iso()
         self._event("baseline", "baseline_healthy", requests=req_count, errors=err_count)
@@ -1077,28 +1249,18 @@ class ExperimentRunner:
             "finished_at": finished_at,
             "requests_observed": req_count,
             "errors_observed": err_count,
-            "baseline_anomaly_count": len(baseline_anomalies),
+            "baseline_anomaly_count": 0,
         }
 
-    # --- Phase D: Fault injection and detection ---
+    # --- Phase D: Fault injection & multi-rule detection ---
     def _inject_fault(self) -> dict[str, Any]:
         assert self._exp_dir is not None
         self._check_interrupted()
         sc = self.cfg.scenario
-        cmd = [
-            str(self._scripts_dir() / "fault-inject.sh"),
-            "--url",
-            self.cfg.toxiproxy_url,
-            "--proxy",
-            sc["proxy"],
-            sc["mode"],
-            "--latency-ms",
-            str(sc["latency_ms"]),
-            "--jitter-ms",
-            str(sc["jitter_ms"]),
-            "--toxicity",
-            str(sc["toxicity"]),
-        ]
+        cmd = [str(self._scripts_dir() / "fault-inject.sh"), "--url", self.cfg.toxiproxy_url, "--proxy", sc["proxy"], sc["mode"]]
+        if sc["mode"] != "disconnect":
+            cmd.extend(["--latency-ms", str(sc["latency_ms"]), "--jitter-ms", str(sc["jitter_ms"]), "--toxicity", str(sc["toxicity"])])
+
         begin_at = self._now_iso()
         self._injection_attempted = True
         self._event("injection", "fault_inject_begin", cmd=cmd)
@@ -1110,7 +1272,6 @@ class ExperimentRunner:
             f"---stdout---\n{res.stdout}\n---stderr---\n{res.stderr}\n",
             encoding="utf-8",
         )
-
         if res.returncode != 0 or res.timed_out:
             self._injection_ambiguous = True
             self._event("injection", "fault_inject_ambiguous_or_failed", rc=res.returncode, timed_out=res.timed_out)
@@ -1122,8 +1283,6 @@ class ExperimentRunner:
 
         self._injection_confirmed = True
         self._event("injection", "fault_inject_end", rc=res.returncode)
-
-        # Snapshot proxy state during fault (best-effort)
         st_res = self.deps.commands.run(
             [str(self._scripts_dir() / "fault-status.sh"), "--url", self.cfg.toxiproxy_url, "--proxy", sc["proxy"], "--json"],
             self.cfg.command_timeout_s,
@@ -1133,7 +1292,6 @@ class ExperimentRunner:
                 atomic_write_json(self._exp_dir / "proxy-during-fault.json", json.loads(st_res.stdout))
             except json.JSONDecodeError:
                 pass
-
         return {
             "fault_inject_begin_at": begin_at,
             "fault_inject_end_at": end_at,
@@ -1146,55 +1304,88 @@ class ExperimentRunner:
         started_at = self._now_iso()
         deadline = self.deps.clock.monotonic() + self.cfg.detection_timeout_s
         exp_service = self.cfg.scenario["expected_service"]
-        exp_rule = self.cfg.scenario["expected_rule"]
+        expected_rules = set(self.cfg.scenario["expected_rules"])
+        seen_openings: set[str] = set()
 
         while True:
             self._check_interrupted()
-            new_anoms = self._find_new_anomalies(known_openings)
-            if len(new_anoms) > 1:
-                self._event("detection", "duplicate_or_multiple_anomalies", count=len(new_anoms))
-                raise ExperimentRunnerError(
-                    EXIT_UNEXPECTED_ANOMALY,
-                    "UNEXPECTED_ANOMALY",
-                    f"expected 1 new anomaly episode, observed {len(new_anoms)}: {[a.get('opening_event_id') for a in new_anoms]}",
-                )
-            if len(new_anoms) == 1:
-                a = new_anoms[0]
-                if a.get("service") != exp_service or a.get("rule_id") != exp_rule:
-                    self._event("detection", "unexpected_anomaly", service=a.get("service"), rule_id=a.get("rule_id"))
+            new_anoms = self._find_new_anomalies(known_openings | seen_openings)
+            for a in sorted(new_anoms, key=lambda x: (x.get("opened_at") or "", x.get("opening_event_id") or "")):
+                oid = a.get("opening_event_id")
+                if not oid:
+                    continue
+                seen_openings.add(oid)
+                svc = a.get("service")
+                rule = a.get("rule_id")
+                if svc != exp_service or rule not in expected_rules:
+                    rec = {
+                        "incident_id": a.get("incident_id"),
+                        "opening_event_id": oid,
+                        "service": svc,
+                        "rule_id": rule,
+                        "opened_at": a.get("opened_at"),
+                    }
+                    self._unexpected_anomalies.append(rec)
+                    self._event("detection", "unexpected_anomaly", **rec)
+                    self._missing_expected_rules = sorted(expected_rules - set(self._detected_episodes))
                     raise ExperimentRunnerError(
                         EXIT_UNEXPECTED_ANOMALY,
                         "UNEXPECTED_ANOMALY",
-                        f"unexpected anomaly ({a.get('service')}, {a.get('rule_id')}); expected ({exp_service}, {exp_rule})",
+                        f"unexpected anomaly ({svc}, {rule}); expected service={exp_service} rules={sorted(expected_rules)}",
                     )
-                detected_at = self._now_iso()
-                self._event(
-                    "detection",
-                    "anomaly_detected",
-                    incident_id=a["incident_id"],
-                    opening_event_id=a["opening_event_id"],
-                    opened_at=a.get("opened_at"),
-                )
+                if rule in self._detected_episodes:
+                    rec = {
+                        "incident_id": a.get("incident_id"),
+                        "opening_event_id": oid,
+                        "service": svc,
+                        "rule_id": rule,
+                        "opened_at": a.get("opened_at"),
+                    }
+                    self._duplicate_anomalies.append(rec)
+                    self._event("detection", "duplicate_anomaly", **rec)
+                    self._missing_expected_rules = sorted(expected_rules - set(self._detected_episodes))
+                    raise ExperimentRunnerError(
+                        EXIT_UNEXPECTED_ANOMALY,
+                        "UNEXPECTED_ANOMALY",
+                        f"duplicate anomaly opening for rule {rule!r}: {oid}",
+                    )
+                det_at = self._now_iso()
+                ep = {
+                    "incident_id": a["incident_id"],
+                    "opening_event_id": oid,
+                    "service": svc,
+                    "rule_id": rule,
+                    "opened_at": a.get("opened_at"),
+                    "detected_at": det_at,
+                }
+                self._detected_episodes[rule] = ep
+                self._missing_expected_rules = sorted(expected_rules - set(self._detected_episodes))
+                self._sync_episode_fields()
+                self._save_manifest()
+                self._event("detection", "anomaly_detected", **ep, remaining_expected_rules=self._missing_expected_rules)
+
+            if not self._missing_expected_rules:
+                inc_ids = sorted({e["incident_id"] for e in self._detected_episodes.values()})
                 return {
                     "started_at": started_at,
-                    "detected_at": detected_at,
-                    "incident_id": a["incident_id"],
-                    "opening_event_id": a["opening_event_id"],
-                    "service": a["service"],
-                    "rule_id": a["rule_id"],
-                    "opened_at": a.get("opened_at"),
+                    "completed_at": self._now_iso(),
+                    "expected_rules": sorted(expected_rules),
+                    "detected_rules": sorted(self._detected_episodes),
+                    "missing_expected_rules": [],
+                    "correlated_into_single_incident": len(inc_ids) == 1,
+                    "incident_ids": inc_ids,
                 }
 
             if self.deps.clock.monotonic() >= deadline:
                 raise ExperimentRunnerError(
                     EXIT_DETECTION_TIMEOUT,
                     "DETECTION_TIMEOUT",
-                    f"no matching anomaly ({exp_service}, {exp_rule}) detected within {self.cfg.detection_timeout_s}s",
+                    f"missing expected rule(s) {self._missing_expected_rules} after {self.cfg.detection_timeout_s}s",
                 )
             remaining = deadline - self.deps.clock.monotonic()
             self.deps.clock.sleep(min(self.cfg.poll_interval_s, max(0.0, remaining)))
 
-    # --- Phase E: Targeted inspect-first cleanup & clearance observation ---
+    # --- Phase E: Targeted inspect-first cleanup (latency/timeout DELETE, disconnect safe re-enable) ---
     def _validate_expected_toxic(self, toxic: dict[str, Any]) -> list[str]:
         sc = self.cfg.scenario
         mismatches: list[str] = []
@@ -1221,17 +1412,12 @@ class ExperimentRunner:
         return mismatches
 
     def _cleanup_fault(self, phase_label: str) -> dict[str, Any]:
-        sc = self.cfg.scenario
-        proxy = sc["proxy"]
-        target_name = sc["toxic_name"]
-        begin_at = self._now_iso()
-        ownership_note = "matching configuration alone cannot prove ownership against concurrent out-of-band modifications"
+        if self.cfg.scenario["mode"] == "disconnect":
+            return self._restore_disabled_proxy(phase_label)
+        return self._remove_targeted_toxic(phase_label)
 
-        def record_clear_log(lines: list[str]) -> None:
-            if self._exp_dir is not None:
-                (self._exp_dir / "fault-clear.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-        # Step 1: Always inspect current proxy state BEFORE attempting any mutation.
+    def _inspect_proxy_for_cleanup(self, phase_label: str, begin_at: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        proxy = self.cfg.scenario["proxy"]
         pre_res = self.deps.commands.run(
             [str(self._scripts_dir() / "fault-status.sh"), "--url", self.cfg.toxiproxy_url, "--proxy", proxy, "--json"],
             self.cfg.command_timeout_s,
@@ -1239,8 +1425,8 @@ class ExperimentRunner:
         if pre_res.returncode != 0 or pre_res.timed_out:
             reason = f"cannot inspect Toxiproxy state before cleanup (rc={pre_res.returncode}, timed_out={pre_res.timed_out}); refusing blind mutation"
             self._event(phase_label, "cleanup_refused_unreachable", reason=reason, ambiguous_ownership=self._injection_ambiguous)
-            record_clear_log([f"begin={begin_at}", "action=refused_unreachable", f"reason={reason}", pre_res.stderr])
-            return {
+            self._write_clear_log([f"begin={begin_at}", "action=refused_unreachable", f"reason={reason}", pre_res.stderr])
+            return None, {
                 "fault_clear_begin_at": begin_at,
                 "fault_clear_end_at": self._now_iso(),
                 "action": "refused_unreachable",
@@ -1248,15 +1434,16 @@ class ExperimentRunner:
                 "operator_intervention_required": True,
                 "ambiguous_ownership": self._injection_ambiguous,
                 "reason": reason,
-                "ownership_note": ownership_note,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
             }
         try:
-            proxy_before = json.loads(pre_res.stdout)
+            return json.loads(pre_res.stdout), None
         except json.JSONDecodeError as exc:
             reason = f"invalid JSON from fault-status.sh before cleanup: {exc}; refusing blind mutation"
             self._event(phase_label, "cleanup_refused_invalid_state", reason=reason)
-            record_clear_log([f"begin={begin_at}", "action=refused_invalid_state", f"reason={reason}"])
-            return {
+            self._write_clear_log([f"begin={begin_at}", "action=refused_invalid_state", f"reason={reason}"])
+            return None, {
                 "fault_clear_begin_at": begin_at,
                 "fault_clear_end_at": self._now_iso(),
                 "action": "refused_invalid_state",
@@ -1264,15 +1451,179 @@ class ExperimentRunner:
                 "operator_intervention_required": True,
                 "ambiguous_ownership": self._injection_ambiguous,
                 "reason": reason,
-                "ownership_note": ownership_note,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
             }
+
+    def _write_clear_log(self, lines: list[str]) -> None:
+        if self._exp_dir is not None:
+            (self._exp_dir / "fault-clear.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _restore_disabled_proxy(self, phase_label: str) -> dict[str, Any]:
+        proxy = self.cfg.scenario["proxy"]
+        begin_at = self._now_iso()
+        proxy_before, err = self._inspect_proxy_for_cleanup(phase_label, begin_at)
+        if err is not None or proxy_before is None:
+            return err or {}
+
+        raw_toxics = proxy_before.get("toxics") or []
+        other_toxics = [t.get("name", "<unknown>") for t in raw_toxics if isinstance(t, dict)]
+
+        # Validate exact proxy identity (name, listen, upstream) AND clean toxic config
+        # (zero toxics of any kind, managed or unrelated) against initial preflight snapshot.
+        init = self._initial_proxy or {}
+        id_mismatches: list[str] = []
+        for field_name in ("name", "listen", "upstream"):
+            if init.get(field_name) is not None and proxy_before.get(field_name) != init.get(field_name):
+                id_mismatches.append(f"{field_name}={proxy_before.get(field_name)!r}!={init.get(field_name)!r}")
+        if raw_toxics:
+            id_mismatches.append(f"unexpected_toxics={other_toxics}")
+
+        if id_mismatches:
+            reason = (
+                f"proxy {proxy!r} identity/config changed ({', '.join(id_mismatches)}); "
+                "refusing automatic re-enable and preserving observed toxics — operator intervention required"
+            )
+            if self._exp_dir is not None:
+                atomic_write_json(self._exp_dir / "proxy-final.json", proxy_before)
+            self._event(phase_label, "restore_refused_identity_or_toxic_mismatch", mismatches=id_mismatches, reason=reason)
+            self._write_clear_log([
+                f"begin={begin_at}",
+                "action=refused_identity_or_toxic_mismatch",
+                f"mismatches={','.join(id_mismatches)}",
+                f"toxics_preserved={','.join(other_toxics) or 'none'}",
+                f"reason={reason}",
+            ])
+            return {
+                "fault_clear_begin_at": begin_at,
+                "fault_clear_end_at": self._now_iso(),
+                "action": "refused_identity_or_toxic_mismatch",
+                "verified_clean": False,
+                "operator_intervention_required": True,
+                "mismatches": id_mismatches,
+                "other_toxics_preserved": other_toxics,
+                "ambiguous_ownership": True,
+                "reason": reason,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
+            }
+
+        if proxy_before.get("enabled") is True:
+            end_at = self._now_iso()
+            self._fault_clear_end_at = end_at
+            self._cleanup_completed = True
+            if self._exp_dir is not None:
+                atomic_write_json(self._exp_dir / "proxy-final.json", proxy_before)
+            self._write_clear_log([
+                f"begin={begin_at}",
+                f"end={end_at}",
+                "action=none_already_enabled",
+                f"other_toxics_preserved={','.join(other_toxics) or 'none'}",
+                f"cas_limitation={TOXIPROXY_CAS_NOTE}",
+            ])
+            self._event(phase_label, "restore_already_enabled", other_toxics_preserved=other_toxics, ambiguous_ownership=self._injection_ambiguous)
+            return {
+                "fault_clear_begin_at": begin_at,
+                "fault_clear_end_at": end_at,
+                "action": "none_already_enabled",
+                "verified_clean": True,
+                "operator_intervention_required": False,
+                "other_toxics_preserved": other_toxics,
+                "ambiguous_ownership": self._injection_ambiguous,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
+            }
+
+        if proxy_before.get("enabled") is not False:
+            reason = f"proxy {proxy!r} enabled field is invalid ({proxy_before.get('enabled')!r}); refusing mutation"
+            return {
+                "fault_clear_begin_at": begin_at,
+                "fault_clear_end_at": self._now_iso(),
+                "action": "refused_invalid_state",
+                "verified_clean": False,
+                "operator_intervention_required": True,
+                "ambiguous_ownership": True,
+                "reason": reason,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
+            }
+
+        post_url = f"{self.cfg.toxiproxy_url}/proxies/{urllib.parse.quote(proxy, safe='')}"
+        self._event(phase_label, "proxy_restore_begin", method="POST", url=post_url, cas_limitation=TOXIPROXY_CAS_NOTE)
+        post_status, post_body = self.deps.http.post_json(post_url, {"enabled": True}, self.cfg.http_timeout_s)
+        end_at = self._now_iso()
+        self._fault_clear_end_at = end_at
+        post_ok = 200 <= post_status < 300
+
+        verify_res = self.deps.commands.run(
+            [str(self._scripts_dir() / "fault-status.sh"), "--url", self.cfg.toxiproxy_url, "--proxy", proxy, "--json"],
+            self.cfg.command_timeout_s,
+        )
+        verified_clean = False
+        final_other: list[str] = []
+        if verify_res.returncode == 0 and not verify_res.timed_out:
+            try:
+                proxy_final = json.loads(verify_res.stdout)
+                if self._exp_dir is not None:
+                    atomic_write_json(self._exp_dir / "proxy-final.json", proxy_final)
+                final_other = [t.get("name", "") for t in (proxy_final.get("toxics") or []) if isinstance(t, dict)]
+                id_ok = all(
+                    proxy_final.get(k) == init.get(k) for k in ("name", "listen", "upstream") if init.get(k) is not None
+                )
+                verified_clean = post_ok and proxy_final.get("enabled") is True and id_ok
+            except json.JSONDecodeError:
+                verified_clean = False
+
+        self._write_clear_log([
+            f"begin={begin_at}",
+            f"end={end_at}",
+            f"method=POST url={post_url} body={{\"enabled\":true}}",
+            f"http_status={post_status}",
+            f"verify_rc={verify_res.returncode}",
+            f"verified_clean={verified_clean}",
+            f"other_toxics_preserved={','.join(final_other) or 'none'}",
+            f"cas_limitation={TOXIPROXY_CAS_NOTE}",
+            f"body={post_body}",
+        ])
+        self._cleanup_completed = verified_clean
+        self._event(
+            phase_label,
+            "proxy_restore_verified" if verified_clean else "proxy_restore_failed",
+            http_status=post_status,
+            verified_clean=verified_clean,
+            other_toxics_preserved=final_other,
+            ambiguous_ownership=self._injection_ambiguous,
+        )
+        return {
+            "fault_clear_begin_at": begin_at,
+            "fault_clear_end_at": end_at,
+            "action": "restored_proxy_enabled" if post_ok else "restore_failed",
+            "restore_http_status": post_status,
+            "verify_rc": verify_res.returncode,
+            "verified_clean": verified_clean,
+            "operator_intervention_required": not verified_clean,
+            "other_toxics_preserved": final_other,
+            "ambiguous_ownership": self._injection_ambiguous,
+            "reason": None if verified_clean else f"proxy restore or verification failed (http={post_status}, verify_rc={verify_res.returncode})",
+            "ownership_note": OWNERSHIP_NOTE,
+            "cas_limitation": TOXIPROXY_CAS_NOTE,
+        }
+
+    def _remove_targeted_toxic(self, phase_label: str) -> dict[str, Any]:
+        sc = self.cfg.scenario
+        proxy = sc["proxy"]
+        target_name = sc["toxic_name"]
+        begin_at = self._now_iso()
+        proxy_before, err = self._inspect_proxy_for_cleanup(phase_label, begin_at)
+        if err is not None or proxy_before is None:
+            return err or {}
 
         if proxy_before.get("enabled") is not True:
             reason = f"proxy {proxy!r} is disabled; runner refuses to enable a disabled proxy automatically"
             if self._exp_dir is not None:
                 atomic_write_json(self._exp_dir / "proxy-final.json", proxy_before)
             self._event(phase_label, "cleanup_refused_proxy_disabled", reason=reason)
-            record_clear_log([f"begin={begin_at}", "action=refused_proxy_disabled", f"reason={reason}"])
+            self._write_clear_log([f"begin={begin_at}", "action=refused_proxy_disabled", f"reason={reason}"])
             return {
                 "fault_clear_begin_at": begin_at,
                 "fault_clear_end_at": self._now_iso(),
@@ -1281,7 +1632,8 @@ class ExperimentRunner:
                 "operator_intervention_required": True,
                 "ambiguous_ownership": self._injection_ambiguous,
                 "reason": reason,
-                "ownership_note": ownership_note,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
             }
 
         raw_toxics = proxy_before.get("toxics") or []
@@ -1289,27 +1641,20 @@ class ExperimentRunner:
         other_toxics = [t.get("name", "<unknown>") for t in raw_toxics if isinstance(t, dict) and t.get("name") != target_name]
         other_managed_prefix = [n for n in other_toxics if isinstance(n, str) and n.startswith(MANAGED_TOXIC_PREFIX)]
 
-        # Step 2: Target absent -> zero mutations (still preserve other toxics & report accurately).
         if len(matching) == 0:
             end_at = self._now_iso()
             self._fault_clear_end_at = end_at
             self._cleanup_completed = True
             if self._exp_dir is not None:
                 atomic_write_json(self._exp_dir / "proxy-final.json", proxy_before)
-            record_clear_log([
+            self._write_clear_log([
                 f"begin={begin_at}",
                 f"end={end_at}",
                 "action=none_target_absent",
                 f"other_toxics_preserved={','.join(other_toxics) or 'none'}",
-                f"ownership_note={ownership_note}",
+                f"ownership_note={OWNERSHIP_NOTE}",
             ])
-            self._event(
-                phase_label,
-                "cleanup_target_absent",
-                other_toxics_preserved=other_toxics,
-                other_managed_prefix_preserved=other_managed_prefix,
-                ambiguous_ownership=self._injection_ambiguous,
-            )
+            self._event(phase_label, "cleanup_target_absent", other_toxics_preserved=other_toxics, ambiguous_ownership=self._injection_ambiguous)
             return {
                 "fault_clear_begin_at": begin_at,
                 "fault_clear_end_at": end_at,
@@ -1320,14 +1665,11 @@ class ExperimentRunner:
                 "other_toxics_preserved": other_toxics,
                 "other_managed_prefix_toxics_preserved": other_managed_prefix,
                 "ambiguous_ownership": self._injection_ambiguous,
-                "ownership_note": ownership_note,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
             }
 
-        # Step 3: Refuse mutation on duplicate name or any config field mismatch!
-        if len(matching) > 1:
-            mismatches = [f"duplicate_toxic_name_count={len(matching)}"]
-        else:
-            mismatches = self._validate_expected_toxic(matching[0])
+        mismatches = [f"duplicate_toxic_name_count={len(matching)}"] if len(matching) > 1 else self._validate_expected_toxic(matching[0])
         if mismatches:
             reason = (
                 f"observed toxic {target_name!r} does not match expected trial spec ({', '.join(mismatches)}); "
@@ -1335,7 +1677,7 @@ class ExperimentRunner:
             )
             if self._exp_dir is not None:
                 atomic_write_json(self._exp_dir / "proxy-final.json", proxy_before)
-            record_clear_log([
+            self._write_clear_log([
                 f"begin={begin_at}",
                 "action=refused_config_mismatch",
                 f"mismatches={','.join(mismatches)}",
@@ -1354,18 +1696,17 @@ class ExperimentRunner:
                 "other_managed_prefix_toxics_preserved": other_managed_prefix,
                 "ambiguous_ownership": True,
                 "reason": reason,
-                "ownership_note": ownership_note,
+                "ownership_note": OWNERSHIP_NOTE,
+                "cas_limitation": TOXIPROXY_CAS_NOTE,
             }
 
-        # Step 4: Issue ONE targeted DELETE for ONLY the expected managed toxic name.
         delete_url = f"{self.cfg.toxiproxy_url}/proxies/{urllib.parse.quote(proxy, safe='')}/toxics/{urllib.parse.quote(target_name, safe='')}"
-        self._event(phase_label, "fault_clear_begin", method="DELETE", url=delete_url, ownership_note=ownership_note)
+        self._event(phase_label, "fault_clear_begin", method="DELETE", url=delete_url, ownership_note=OWNERSHIP_NOTE)
         del_status, del_body = self.deps.http.delete(delete_url, self.cfg.http_timeout_s)
         end_at = self._now_iso()
         self._fault_clear_end_at = end_at
         delete_ok = 200 <= del_status < 300
 
-        # Step 5: Verify target removal without touching any other toxic (including other chaospilot-*).
         verify_res = self.deps.commands.run(
             [str(self._scripts_dir() / "fault-status.sh"), "--url", self.cfg.toxiproxy_url, "--proxy", proxy, "--json"],
             self.cfg.command_timeout_s,
@@ -1379,8 +1720,7 @@ class ExperimentRunner:
                 proxy_final = json.loads(verify_res.stdout)
                 if self._exp_dir is not None:
                     atomic_write_json(self._exp_dir / "proxy-final.json", proxy_final)
-                toxics = proxy_final.get("toxics") or []
-                for t in toxics:
+                for t in proxy_final.get("toxics") or []:
                     name = t.get("name", "") if isinstance(t, dict) else ""
                     if name == target_name:
                         remaining_target = True
@@ -1392,7 +1732,7 @@ class ExperimentRunner:
             except json.JSONDecodeError:
                 verified_clean = False
 
-        record_clear_log([
+        self._write_clear_log([
             f"begin={begin_at}",
             f"end={end_at}",
             f"method=DELETE url={delete_url}",
@@ -1402,10 +1742,10 @@ class ExperimentRunner:
             f"remaining_target={remaining_target}",
             f"other_toxics_preserved={','.join(final_other) or 'none'}",
             f"other_managed_prefix_preserved={','.join(final_other_managed) or 'none'}",
-            f"ownership_note={ownership_note}",
+            f"ownership_note={OWNERSHIP_NOTE}",
+            f"cas_limitation={TOXIPROXY_CAS_NOTE}",
             f"body={del_body}",
         ])
-
         self._cleanup_completed = verified_clean
         self._event(
             phase_label,
@@ -1430,41 +1770,74 @@ class ExperimentRunner:
             "other_managed_prefix_toxics_preserved": final_other_managed,
             "ambiguous_ownership": self._injection_ambiguous,
             "reason": None if verified_clean else f"targeted DELETE or verification failed (http={del_status}, verify_rc={verify_res.returncode})",
-            "ownership_note": ownership_note,
+            "ownership_note": OWNERSHIP_NOTE,
+            "cas_limitation": TOXIPROXY_CAS_NOTE,
         }
 
-    def _await_clearance(self, incident_id: str, opening_event_id: str, known_openings: set[str]) -> dict[str, Any]:
+    def _await_clearance(self, known_openings: set[str]) -> dict[str, Any]:
         started_at = self._now_iso()
         deadline = self.deps.clock.monotonic() + self.cfg.clearance_timeout_s
+        tracked = list(self._detected_episodes.values())
 
         while True:
             self._check_interrupted()
-            # Fail loudly if an unexpected extra anomaly appears during recovery.
             extra = self._find_new_anomalies(known_openings)
             if extra:
+                for a in extra:
+                    self._unexpected_anomalies.append(
+                        {
+                            "incident_id": a.get("incident_id"),
+                            "opening_event_id": a.get("opening_event_id"),
+                            "service": a.get("service"),
+                            "rule_id": a.get("rule_id"),
+                            "opened_at": a.get("opened_at"),
+                        }
+                    )
                 raise ExperimentRunnerError(
                     EXIT_UNEXPECTED_ANOMALY,
                     "UNEXPECTED_ANOMALY",
                     f"unexpected anomaly during clearance observation: {[a.get('opening_event_id') for a in extra]}",
                 )
 
-            anoms = self._list_all_anomalies(incident_id)
-            match = next((a for a in anoms if a.get("opening_event_id") == opening_event_id), None)
-            if match and match.get("cleared_at"):
-                observed_at = self._now_iso()
-                self._event("clearance", "anomaly_cleared", cleared_at=match["cleared_at"], clearing_event_id=match.get("clearing_event_id"))
+            anoms_cache: dict[str, list[dict[str, Any]]] = {}
+            uncleared: list[str] = []
+            for ep in tracked:
+                if ep.get("cleared_at"):
+                    continue
+                inc_id = ep["incident_id"]
+                if inc_id not in anoms_cache:
+                    anoms_cache[inc_id] = self._list_all_anomalies(inc_id)
+                match = next((a for a in anoms_cache[inc_id] if a.get("opening_event_id") == ep["opening_event_id"]), None)
+                if match and match.get("cleared_at"):
+                    ep["cleared_at"] = match["cleared_at"]
+                    ep["clearing_event_id"] = match.get("clearing_event_id")
+                    ep["clearance_observed_at"] = self._now_iso()
+                    self._event(
+                        "clearance",
+                        "anomaly_cleared",
+                        rule_id=ep["rule_id"],
+                        opening_event_id=ep["opening_event_id"],
+                        cleared_at=match["cleared_at"],
+                        clearing_event_id=match.get("clearing_event_id"),
+                    )
+                    self._sync_episode_fields()
+                    self._save_manifest()
+                else:
+                    uncleared.append(ep["rule_id"])
+
+            if not uncleared:
                 return {
                     "started_at": started_at,
-                    "observed_at": observed_at,
-                    "cleared_at": match["cleared_at"],
-                    "clearing_event_id": match.get("clearing_event_id"),
+                    "completed_at": self._now_iso(),
+                    "cleared_rules": sorted(ep["rule_id"] for ep in tracked),
+                    "uncleared_rules": [],
                 }
 
             if self.deps.clock.monotonic() >= deadline:
                 raise ExperimentRunnerError(
                     EXIT_CLEARANCE_TIMEOUT,
                     "CLEARANCE_TIMEOUT",
-                    f"anomaly {opening_event_id} did not clear within {self.cfg.clearance_timeout_s}s",
+                    f"expected rule(s) did not clear within {self.cfg.clearance_timeout_s}s: {uncleared}",
                 )
             remaining = deadline - self.deps.clock.monotonic()
             self.deps.clock.sleep(min(self.cfg.poll_interval_s, max(0.0, remaining)))
@@ -1484,14 +1857,14 @@ class ExperimentRunner:
                 forced = True
                 proc.kill()
                 rc = proc.wait(5.0)
-        summary = {"available": False}
+        summary = {"available": False, "provenance": "unavailable", "completeness": "unavailable", "unavailable_reason": "traffic_log_missing"}
         if self._traffic_log_path is not None and self._traffic_log_path.exists():
             summary = parse_traffic_summary(self._traffic_log_path.read_text(encoding="utf-8", errors="replace"))
         if self._exp_dir is not None:
             self._event("traffic", "traffic_stopped", pid=pid, rc=rc, forced_kill=forced)
         return {"started": True, "pid": pid, "rc": rc, "forced_kill": forced, "summary": summary}
 
-    # --- Phase F: Evidence capture & summary ---
+    # --- Phase F: Evidence capture & v2.0 summary ---
     def _capture_reliability_report(self, incident_id: str, opening_event_id: str, filename: str) -> dict[str, Any] | None:
         if self._exp_dir is None:
             return None
@@ -1510,14 +1883,28 @@ class ExperimentRunner:
 
     def _capture_post_evidence(self) -> None:
         assert self._exp_dir is not None
-        inc_id = self._manifest.get("incident_id")
-        open_id = self._manifest.get("opening_event_id")
-        if inc_id and open_id:
-            rel = self._capture_reliability_report(inc_id, open_id, "reliability-report.json")
+        captured_reports: dict[str, str] = {}
+        ordered = sorted(self._detected_episodes.values(), key=lambda e: (e.get("opened_at") or "", e.get("rule_id") or ""))
+        for ep in ordered:
+            fname = f"reliability-report-{ep['rule_id']}.json"
+            rel = self._capture_reliability_report(ep["incident_id"], ep["opening_event_id"], fname)
             if rel is not None:
-                self._manifest["reliability_report_captured"] = True
+                captured_reports[ep["rule_id"]] = fname
+                rel_anom = rel.get("anomaly", {})
+                ep["first_observed_at"] = rel_anom.get("first_observed_at")
+                ep["confirmed_at"] = rel_anom.get("confirmed_at") or ep.get("opened_at")
+                if rel_anom.get("cleared_at"):
+                    ep["cleared_at"] = rel_anom["cleared_at"]
+                if rel_anom.get("breach_confirmation_ms"):
+                    ep["breach_confirmation_ms"] = rel_anom["breach_confirmation_ms"]
+        if len(ordered) == 1 and ordered[0]["rule_id"] in captured_reports:
+            # Also save convenience single-episode reliability-report.json.
+            src = self._exp_dir / captured_reports[ordered[0]["rule_id"]]
+            (self._exp_dir / "reliability-report.json").write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        self._manifest["reliability_reports_captured"] = captured_reports
+        self._manifest["reliability_report_captured"] = len(captured_reports) == len(ordered) and len(ordered) > 0
+        self._sync_episode_fields()
 
-        # Prometheus range exports covering started_at - 15s .. finished_at + 15s
         s_dt = parse_utc(self._manifest.get("started_at"))
         e_dt = parse_utc(self._manifest.get("finished_at"))
         if s_dt and e_dt:
@@ -1533,7 +1920,6 @@ class ExperimentRunner:
                     exports["queries"][name] = {"error": str(exc), "expr": expr}
             atomic_write_json(self._exp_dir / "prometheus-exports.json", exports)
 
-            # Time-bounded API logs
             log_res = self.deps.commands.run(
                 ["docker", "logs", "--since", prom_start, "--until", prom_end, self.cfg.api_container],
                 self.cfg.command_timeout_s,
@@ -1543,28 +1929,73 @@ class ExperimentRunner:
     def _build_summary(self, status: str, exit_code: int, error_msg: str | None) -> dict[str, Any]:
         phases = self._manifest.get("phases", {})
         inj = phases.get("injection", {})
-        det = phases.get("detection", {})
         cln = phases.get("cleanup", {})
-        clr = phases.get("clearance", {})
         traf = phases.get("traffic", {})
-
-        rel: dict[str, Any] | None = None
-        if self._exp_dir is not None and (self._exp_dir / "reliability-report.json").exists():
-            try:
-                rel = json.loads((self._exp_dir / "reliability-report.json").read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                rel = None
-
-        rel_anom = (rel or {}).get("anomaly", {}) if isinstance(rel, dict) else {}
-        first_obs = rel_anom.get("first_observed_at")
-        confirmed_at = rel_anom.get("confirmed_at") or det.get("opened_at")
-        cleared_at = rel_anom.get("cleared_at") or clr.get("cleared_at")
         inj_begin = inj.get("fault_inject_begin_at")
         inj_end = inj.get("fault_inject_end_at")
+        clear_begin = cln.get("fault_clear_begin_at")
         clear_end = cln.get("fault_clear_end_at") or self._fault_clear_end_at
 
-        traffic_summary = traf.get("summary", {"available": False, "provenance": "unavailable", "completeness": "unavailable", "unavailable_reason": "traffic_not_run"})
-        rel_captured = bool(self._exp_dir is not None and (self._exp_dir / "reliability-report.json").exists())
+        episode_summaries: list[dict[str, Any]] = []
+        confirmed_ns_list: list[tuple[int, str]] = []
+        for ep in sorted(self._detected_episodes.values(), key=lambda e: (e.get("opened_at") or "", e.get("rule_id") or "")):
+            first_obs = ep.get("first_observed_at")
+            confirmed_at = ep.get("confirmed_at") or ep.get("opened_at")
+            cleared_at = ep.get("cleared_at")
+            c_ns = parse_utc_ns(confirmed_at)
+            if c_ns is not None and confirmed_at:
+                confirmed_ns_list.append((c_ns, confirmed_at))
+            episode_summaries.append(
+                {
+                    "incident_id": ep.get("incident_id"),
+                    "opening_event_id": ep.get("opening_event_id"),
+                    "clearing_event_id": ep.get("clearing_event_id"),
+                    "service": ep.get("service"),
+                    "rule_id": ep.get("rule_id"),
+                    "first_observed_at": first_obs,
+                    "confirmed_at": confirmed_at,
+                    "cleared_at": cleared_at,
+                    "ttd_from_inject_end_ms": duration_ms(inj_end, confirmed_at, "injection_end_or_confirmation_missing"),
+                    "ttd_from_inject_begin_ms": duration_ms(inj_begin, confirmed_at, "injection_begin_or_confirmation_missing"),
+                    "first_observed_to_confirmation_ms": (
+                        ep.get("breach_confirmation_ms")
+                        if isinstance(ep.get("breach_confirmation_ms"), dict)
+                        else duration_ms(first_obs, confirmed_at, "first_observed_or_confirmation_missing")
+                    ),
+                    "fault_removal_to_clearance_ms": duration_ms(clear_end, cleared_at, "clear_or_anomaly_clearance_missing"),
+                    "active_anomaly_duration_ms": duration_ms(confirmed_at, cleared_at, "anomaly_not_confirmed_or_cleared"),
+                }
+            )
+
+        expected_rules = list(self.cfg.scenario["expected_rules"])
+        if len(expected_rules) < 2:
+            opening_stagger: dict[str, Any] = {"value_ms": None, "unavailable_reason": "single_rule_scenario"}
+        elif len(confirmed_ns_list) < 2:
+            opening_stagger = {"value_ms": None, "unavailable_reason": "fewer_than_two_confirmed_rules"}
+        else:
+            confirmed_ns_list.sort(key=lambda x: x[0])
+            opening_stagger = duration_ms(confirmed_ns_list[0][1], confirmed_ns_list[-1][1], "missing_confirmation")
+
+        traffic_summary = traf.get(
+            "summary",
+            {"available": False, "provenance": "unavailable", "completeness": "unavailable", "unavailable_reason": "traffic_not_run"},
+        )
+        raw_traffic = (
+            self._traffic_log_path.read_text(encoding="utf-8", errors="replace")
+            if self._traffic_log_path is not None and self._traffic_log_path.exists()
+            else ""
+        )
+        traffic_by_phase = evaluate_traffic_by_phase(
+            raw_traffic,
+            inject_begin_at=inj_begin,
+            inject_end_at=inj_end,
+            clear_begin_at=clear_begin,
+            clear_end_at=clear_end,
+            expected_fault_http_codes=self.cfg.scenario["expected_fault_http_codes"],
+        )
+
+        captured_map = self._manifest.get("reliability_reports_captured", {})
+        all_rel_captured = (len(captured_map) == len(episode_summaries)) if episode_summaries else False
         prom_captured = bool(self._exp_dir is not None and (self._exp_dir / "prometheus-exports.json").exists())
         api_log_captured = bool(self._exp_dir is not None and (self._exp_dir / "api.log").exists())
         ev_notes: list[str] = []
@@ -1573,8 +2004,8 @@ class ExperimentRunner:
                 f"traffic evidence is {traffic_summary.get('completeness')} "
                 f"(provenance={traffic_summary.get('provenance')}, reason={traffic_summary.get('unavailable_reason')})"
             )
-        if self._manifest.get("opening_event_id") and not rel_captured:
-            ev_notes.append("reliability-report.json unavailable")
+        if episode_summaries and not all_rel_captured:
+            ev_notes.append("one or more per-episode reliability reports unavailable")
         if not prom_captured:
             ev_notes.append("prometheus-exports.json unavailable")
         if not api_log_captured:
@@ -1583,43 +2014,44 @@ class ExperimentRunner:
             "status": "complete" if not ev_notes else "partial",
             "traffic_provenance": traffic_summary.get("provenance", "unavailable"),
             "traffic_completeness": traffic_summary.get("completeness", "unavailable"),
-            "reliability_report_captured": rel_captured,
+            "reliability_reports_captured": captured_map,
             "prometheus_exports_captured": prom_captured,
             "api_log_captured": api_log_captured,
             "notes": ev_notes,
         }
 
+        inc_ids = sorted({e["incident_id"] for e in episode_summaries if e.get("incident_id")})
+        first_ep = episode_summaries[0] if episode_summaries else None
         return {
-            "schema_version": "1.0",
+            "schema_version": SUMMARY_SCHEMA_VERSION,
+            "runner_version": RUNNER_VERSION,
             "experiment_id": self._manifest.get("experiment_id"),
+            "scenario": self.cfg.scenario["name"],
             "status": status,
             "exit_code": exit_code,
             "error": error_msg,
-            "incident_id": self._manifest.get("incident_id"),
-            "opening_event_id": self._manifest.get("opening_event_id"),
+            "incident_id": inc_ids[0] if len(inc_ids) == 1 else None,
+            "incident_ids": inc_ids,
+            "opening_event_id": first_ep["opening_event_id"] if first_ep else None,
+            "expected_rules": expected_rules,
+            "missing_expected_rules": list(self._missing_expected_rules),
+            "unexpected_anomalies": list(self._unexpected_anomalies),
+            "duplicate_anomalies": list(self._duplicate_anomalies),
+            "correlated_into_single_incident": (len(inc_ids) == 1) if episode_summaries else None,
+            "opening_stagger_ms": opening_stagger,
+            "episodes": episode_summaries,
             "ground_truth_timestamps": {
                 "fault_inject_begin_at": inj_begin,
                 "fault_inject_end_at": inj_end,
-                "fault_clear_begin_at": cln.get("fault_clear_begin_at"),
+                "fault_clear_begin_at": clear_begin,
                 "fault_clear_end_at": clear_end,
-                "anomaly_first_observed_at": first_obs,
-                "anomaly_confirmed_at": confirmed_at,
-                "anomaly_cleared_at": cleared_at,
             },
             "metrics": {
-                "ttd_from_inject_end_ms": duration_ms(inj_end, confirmed_at, "injection_end_or_confirmation_missing"),
-                "ttd_from_inject_begin_ms": duration_ms(inj_begin, confirmed_at, "injection_begin_or_confirmation_missing"),
-                "first_observed_to_confirmation_ms": (
-                    rel_anom.get("breach_confirmation_ms")
-                    if isinstance(rel_anom.get("breach_confirmation_ms"), dict)
-                    else duration_ms(first_obs, confirmed_at, "first_observed_or_confirmation_missing")
-                ),
                 "fault_duration_ms": duration_ms(inj_end, clear_end, "fault_inject_or_clear_timestamp_missing"),
-                "fault_removal_to_clearance_ms": duration_ms(clear_end, cleared_at, "clear_or_anomaly_clearance_missing"),
-                "active_anomaly_duration_ms": duration_ms(confirmed_at, cleared_at, "anomaly_not_confirmed_or_cleared"),
                 "baseline_anomaly_count": phases.get("baseline", {}).get("baseline_anomaly_count"),
             },
             "traffic": traffic_summary,
+            "traffic_by_phase": traffic_by_phase,
             "evidence_completeness": evidence_completeness,
             "cleanup_verified": bool(cln.get("verified_clean", not self._injection_attempted)),
             "operator_intervention_required": bool(cln.get("operator_intervention_required", False)),
@@ -1631,10 +2063,11 @@ class ExperimentRunner:
                 "fault_removal_to_clearance_ms measures manual/runner fault removal to anomaly clearance, NOT autonomous MTTR.",
                 "Anomaly clearance does NOT constitute verified incident resolution.",
                 "Ground-truth timestamps are stored here and in manifest.json, not fabricated in the reliability API.",
+                TOXIPROXY_CAS_NOTE,
             ],
         }
 
-    # --- API helpers (paginated read-only) ---
+    # --- Paginated read-only API helpers ---
     def _list_all_incidents(self, max_pages: int = 20) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         cursor: str | None = None
@@ -1646,8 +2079,7 @@ class ExperimentRunner:
             code, body = self.deps.http.get_json(url, self.cfg.http_timeout_s)
             if code != 200 or not isinstance(body, dict):
                 raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "API_ERROR", f"GET /api/v1/incidents failed (HTTP {code})")
-            page = body.get("items") or []
-            items.extend(page)
+            items.extend(body.get("items") or [])
             cursor = body.get("next_cursor")
             if not cursor:
                 return items
@@ -1664,8 +2096,7 @@ class ExperimentRunner:
             code, body = self.deps.http.get_json(url, self.cfg.http_timeout_s)
             if code != 200 or not isinstance(body, dict):
                 raise ExperimentRunnerError(EXIT_PREFLIGHT_FAILED, "API_ERROR", f"GET anomalies for {incident_id} failed (HTTP {code})")
-            page = body.get("items") or []
-            items.extend(page)
+            items.extend(body.get("items") or [])
             cursor = body.get("next_cursor")
             if not cursor:
                 return items
@@ -1702,7 +2133,13 @@ class ExperimentRunner:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="ChaosPilot Phase 10.3.2 reproducible controlled latency experiment runner (dry-run by default).",
+        description="ChaosPilot Phase 10.4.1 multi-scenario controlled experiment runner (dry-run by default).",
+    )
+    parser.add_argument(
+        "--scenario",
+        default="latency_1000ms",
+        choices=sorted(SCENARIOS),
+        help="Allowlisted fault scenario (default: latency_1000ms).",
     )
     parser.add_argument("--execute", action="store_true", help="Actually execute fault injection and traffic (default: dry-run).")
     parser.add_argument("--experiment-id", default=None, help="Explicit unique experiment identifier (default: UTC timestamped).")
@@ -1736,6 +2173,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = RunnerConfig(
         repo_root=Path(args.repo_root),
         evidence_root=Path(args.evidence_root),
+        scenario_name=args.scenario,
         experiment_id=args.experiment_id,
         execute=args.execute,
         api_url=args.api_url,

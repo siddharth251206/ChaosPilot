@@ -864,7 +864,7 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
 
 ## ADR-039: Standard-Library Reproducible Experiment Runner With Strict Per-Trial Semantics (Phase 10.3.2)
 
-* **Status:** Accepted (Phase 10.3.2 Checkpointed; Live Verification of Graceful `SIGTERM` Traffic Summary Fix Pending)
+* **Status:** Accepted (Phase 10.3.2 Checkpointed `fb7edfa` & Live-Verified in `EV-051`; Phase 10.4.1 v2.0 Checkpointed; Live `timeout_3000ms`/`disconnect` Verification Pending)
 * **Date:** 2026-12-24
 * **Context:** Controlled fault-injection experiments (Exp 019–020) previously required manual sequencing of Bash utilities, ad-hoc timestamp recording, and manual evidence collection — causing occasional evidence overwrites and manual reconciliation effort.
 * **Decision:**
@@ -879,4 +879,9 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
 * **Trade-offs & Consequences:**
   * Best-effort cleanup cannot run after `SIGKILL`, OOM kill, or host power loss; local `flock` cannot prevent out-of-band Toxiproxy modifications.
   * Initial scope supports `latency_1000ms` only; `timeout` and `disconnect` scenarios remain deferred until the first live runner execution is verified.
-* **Revisit Trigger:** After operator-executed live `latency_1000ms` runner trial (`Experiment 021`), or if multi-trial statistical harness aggregation is explicitly scheduled.
+* **Revisit Trigger:** After operator-executed live `timeout_3000ms` and `disconnect` runner trials (`Experiment 023` / `024`), or if multi-trial statistical harness aggregation is explicitly scheduled.
+* **Phase 10.4.1 Extension (Runner `v2.0`, Summary Schema `2.0`, Checkpointed; Live Timeout/Disconnect Verification Pending):**
+  * Exactly three allowlisted scenarios: `latency_1000ms` (`http_p95_latency`), `timeout_3000ms` (`http_p95_latency`, `http_error_ratio_5xx`), and `disconnect` (`http_error_ratio_5xx`). Arbitrary proxy targets, toxic names, shell commands, and tampered scenario configs are rejected.
+  * Multi-rule detection keeps the fault active until **all** expected rules open or `detection_timeout_s` expires, records per-episode correlation & `opening_stagger_ms`, preserves partial/unexpected/duplicate outcomes, and tracks clearance independently per episode. Archived `v1.0` summaries (`evidence/experiment-021/`, `evidence/experiment-022/`) are never rewritten.
+  * Safe `disconnect` cleanup inspects the proxy before re-enabling, requires unchanged `name`/`listen`/`upstream` identity **and zero toxics of any kind** (matching the clean preflight snapshot). If **any** unexpected toxic (managed or unrelated) has appeared, it is preserved untouched and restoration is refused with exit `20` (`OPERATOR_INTERVENTION_REQUIRED`). Explicitly documents that Toxiproxy lacks atomic compare-and-swap (CAS) semantics.
+  * Phase-segmented traffic evaluation (`baseline`, `fault`, `post_fault`, `ambiguous_boundary`) models each record's execution interval `[ts_floor, ts_floor+999.999999ms+latency_ms]` (matching `generate-traffic.sh`'s whole-second request-initiation timestamp semantics) so requests crossing injection/removal boundaries are classified as `ambiguous_boundary` rather than misassigned; expected fault-period `504`/`502` responses are not misclassified as infrastructure failures while baseline traffic must remain healthy.

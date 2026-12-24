@@ -49,18 +49,31 @@ python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
 ---
 
-## Reproducible Experiment Runner (`experiment_runner.py`, Phase 10.3.2)
+## Reproducible Experiment Runner (`experiment_runner.py`, `v2.0`, Phase 10.4.1)
 
-Standard-library-only Python 3.12+ CLI orchestrating a single controlled `latency_1000ms` dependency fault experiment by reusing `fault-status.sh`, `fault-inject.sh`, `fault-clear.sh`, `generate-traffic.sh`, and ChaosPilot's read-only HTTP APIs. It never starts containers, changes model budgets, enables recovery, or duplicates detection/incident logic.
+Standard-library-only Python 3.12+ CLI orchestrating three allowlisted controlled fault scenarios by reusing `fault-status.sh`, `fault-inject.sh`, `generate-traffic.sh`, and ChaosPilot's read-only HTTP APIs. It never starts containers, changes model budgets, enables recovery, calls broad `fault-clear.sh`, or duplicates detection/incident logic.
 
-### Safe Dry-Run (Default) & Controlled Execution
+### Allowlisted Scenarios (`--scenario`)
+
+| Scenario | Fault | Expected Rules (`order-service`) | Expected Fault HTTP Codes | Cleanup Strategy |
+|---|---|---|---|---|
+| `latency_1000ms` | `chaospilot-latency` (`1000 ms`, `jitter=0`, `toxicity=1.0`, `downstream`) | `http_p95_latency` | `201` | Inspect-first targeted `DELETE` |
+| `timeout_3000ms` | `chaospilot-latency` (`3000 ms`, `jitter=0`, `toxicity=1.0`, `downstream`) | `http_p95_latency`, `http_error_ratio_5xx` | `201`, `504` | Keeps fault active until **both** rules open; inspect-first targeted `DELETE` |
+| `disconnect` | Disable `payment-service` proxy (`enabled: false`) | `http_error_ratio_5xx` | `201`, `502` | Verifies unchanged `name`/`listen`/`upstream` **and zero toxics of any kind**; preserves any unexpected toxic & exits `20`; targeted `POST {"enabled": true}` |
+
+### Safe Dry-Run (Default) & Operator-Executed Trials
 
 ```bash
-# Dry-run: prints plan, performs zero mutations, creates no directories
-python3 scripts/experiment_runner.py --experiment-id exp-021-preview
+# Dry-run previews (zero mutations, zero directories)
+python3 scripts/experiment_runner.py --scenario latency_1000ms --experiment-id preview-lat
+python3 scripts/experiment_runner.py --scenario timeout_3000ms --experiment-id preview-to
+python3 scripts/experiment_runner.py --scenario disconnect --experiment-id preview-disc
 
-# Controlled live execution (requires explicit --execute flag)
-python3 scripts/experiment_runner.py --execute --experiment-id exp-021-latency-01
+# Controlled timeout trial (Experiment 023)
+python3 scripts/experiment_runner.py --execute --scenario timeout_3000ms --experiment-id exp-023-timeout-01
+
+# Controlled disconnect trial (Experiment 024)
+python3 scripts/experiment_runner.py --execute --scenario disconnect --experiment-id exp-024-disconnect-01
 ```
 
 ### Default Scenario Timing Configuration

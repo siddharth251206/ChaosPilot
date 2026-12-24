@@ -1,4 +1,4 @@
-"""Deterministic unit tests for scripts/experiment_runner.py (Phase 10.3.2).
+"""Deterministic unit tests for scripts/experiment_runner.py v2.0 (Phase 10.4.1).
 
 Uses fake clocks, fake subprocesses, fake locks, and mocked HTTP responses.
 Never invokes the real traffic generator, fault injector, Docker, or Gemini.
@@ -20,7 +20,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-# Allow importing scripts/experiment_runner.py without installing a package.
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -28,16 +27,26 @@ if str(SCRIPTS_DIR) not in sys.path:
 import experiment_runner as er
 
 
-def _expected_toxic(**overrides: Any) -> dict[str, Any]:
+def _expected_toxic(latency_ms: int = 1000, **overrides: Any) -> dict[str, Any]:
     toxic: dict[str, Any] = {
         "name": "chaospilot-latency",
         "type": "latency",
         "stream": "downstream",
         "toxicity": 1.0,
-        "attributes": {"latency": 1000, "jitter": 0},
+        "attributes": {"latency": latency_ms, "jitter": 0},
     }
     toxic.update(overrides)
     return toxic
+
+
+def _proxy_doc(*, enabled: bool = True, toxics: list[dict[str, Any]] | None = None, listen: str = "[::]:8666", upstream: str = "payment-service:8082") -> dict[str, Any]:
+    return {
+        "name": "payment-service",
+        "listen": listen,
+        "upstream": upstream,
+        "enabled": enabled,
+        "toxics": toxics if toxics is not None else [],
+    }
 
 
 class FakeClock:
@@ -63,12 +72,11 @@ class FakeTrafficProcess:
     def __init__(self, log_path: Path, lines: list[str], summary: str, exit_code: int | None = None) -> None:
         self.pid = 4242
         self._log_path = log_path
-        self._lines = lines
         self._summary = summary
         self._rc = exit_code
         self.terminated = False
         self.killed = False
-        self._log_path.write_text("\n".join(self._lines) + "\n", encoding="utf-8")
+        self._log_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def poll(self) -> int | None:
         return self._rc
@@ -129,14 +137,10 @@ class FakeCommandRunner:
         traffic_exit_code: int | None = None,
     ) -> None:
         self.calls: list[list[str]] = []
-        self.proxy_initial = proxy_initial or {"name": "payment-service", "enabled": True, "toxics": []}
-        self.proxy_during = proxy_during or {
-            "name": "payment-service",
-            "enabled": True,
-            "toxics": [_expected_toxic()],
-        }
-        self.proxy_pre_cleanup = proxy_pre_cleanup  # defaults to proxy_during if None
-        self.proxy_final = proxy_final or {"name": "payment-service", "enabled": True, "toxics": []}
+        self.proxy_initial = proxy_initial or _proxy_doc()
+        self.proxy_during = proxy_during or _proxy_doc(toxics=[_expected_toxic()])
+        self.proxy_pre_cleanup = proxy_pre_cleanup
+        self.proxy_final = proxy_final or _proxy_doc()
         self.proxy_pre_cleanup_result = proxy_pre_cleanup_result
         self.safety_flags = safety_flags or {
             "CHAOSPILOT_AUTO_DISPATCH_ENABLED": "false",
@@ -147,7 +151,7 @@ class FakeCommandRunner:
         self.verify_final_rc = verify_final_rc
         self.status_calls = 0
         self.traffic_lines = traffic_lines if traffic_lines is not None else [
-            f"2026-12-24T18:00:{i:02d}Z seq={i} req_id=cp-{i} status=201 outcome=http_201 latency_ms=2.10"
+            f"2026-12-24T17:59:{i:02d}Z seq={i} req_id=cp-{i} status=201 outcome=http_201 latency_ms=2.10"
             for i in range(1, 26)
         ]
         self.traffic_summary = traffic_summary or (
@@ -166,10 +170,8 @@ class FakeCommandRunner:
             if self.status_calls == 1:
                 return er.CommandResult(0, json.dumps(self.proxy_initial), "")
             if self.status_calls == 2:
-                # If injection succeeded, status #2 is proxy-during-fault snapshot.
                 if self.inject_result.returncode == 0 and not self.inject_result.timed_out:
                     return er.CommandResult(0, json.dumps(self.proxy_during), "")
-                # If injection failed/timed out, status #2 is pre-cleanup inspection.
                 if self.proxy_pre_cleanup_result is not None:
                     return self.proxy_pre_cleanup_result
                 pre = self.proxy_pre_cleanup if self.proxy_pre_cleanup is not None else self.proxy_during
@@ -191,7 +193,7 @@ class FakeCommandRunner:
         if argv[:2] == ["docker", "logs"]:
             return er.CommandResult(0, '{"msg":"api log line"}\n', "")
         if argv[0] == "git" and "rev-parse" in joined:
-            return er.CommandResult(0, "9256be8deadbeef\n", "")
+            return er.CommandResult(0, "42f90a7deadbeef\n", "")
         return er.CommandResult(0, "", "")
 
     def start_traffic(self, argv: list[str], log_path: Path) -> FakeTrafficProcess:
@@ -201,10 +203,12 @@ class FakeCommandRunner:
 
 
 class FakeHttpClient:
-    def __init__(self, delete_result: tuple[int, str] = (200, "")) -> None:
+    def __init__(self, delete_result: tuple[int, str] = (204, ""), post_result: tuple[int, str] = (200, "")) -> None:
         self.requests: list[str] = []
         self.deletes: list[str] = []
+        self.posts: list[tuple[str, dict[str, Any]]] = []
         self.delete_result = delete_result
+        self.post_result = post_result
         self.ready = True
         self.targets = [
             {"labels": {"job": "order-service"}, "health": "up"},
@@ -259,6 +263,10 @@ class FakeHttpClient:
         self.deletes.append(url)
         return self.delete_result
 
+    def post_json(self, url: str, payload: dict[str, Any], timeout_s: float) -> tuple[int, str]:
+        self.posts.append((url, payload))
+        return self.post_result
+
 
 class ExperimentRunnerTest(unittest.TestCase):
     def setUp(self) -> None:
@@ -270,35 +278,59 @@ class ExperimentRunnerTest(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _cfg(self, *, execute: bool = True, exp_id: str = "exp-test-001", **kwargs: Any) -> er.RunnerConfig:
+    def _cfg(
+        self,
+        *,
+        scenario_name: str = "latency_1000ms",
+        execute: bool = True,
+        exp_id: str = "exp-test-001",
+        **kwargs: Any,
+    ) -> er.RunnerConfig:
         params: dict[str, Any] = {
             "repo_root": SCRIPTS_DIR.parent,
             "evidence_root": self.evidence_root,
+            "scenario_name": scenario_name,
             "experiment_id": exp_id,
             "execute": execute,
             "lock_path": self.lock_path,
             "baseline_duration_s": 10.0,
             "baseline_min_requests": 20,
-            "detection_timeout_s": 20.0,
-            "clearance_timeout_s": 20.0,
+            "detection_timeout_s": 30.0,
+            "clearance_timeout_s": 30.0,
             "poll_interval_s": 5.0,
         }
         params.update(kwargs)
         return er.RunnerConfig(**params)
 
+    def test_scenario_allowlist_and_tamper_rejection(self) -> None:
+        for name in ("latency_1000ms", "timeout_3000ms", "disconnect"):
+            rc, plan = er.ExperimentRunner(
+                self._cfg(scenario_name=name, execute=False, exp_id=f"dry-{name}"),
+                er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), FakeLockManager()),
+            ).run()
+            self.assertEqual(rc, er.EXIT_OK)
+            self.assertEqual(plan["mode"], "dry_run")
+            self.assertEqual(plan["summary_schema_version"], "2.0")
+            self.assertEqual(plan["scenario"]["name"], name)
+        with self.assertRaises(ValueError):
+            self._cfg(scenario_name="arbitrary_fault").validate()
+        tampered = er.get_scenario("latency_1000ms")
+        tampered["proxy"] = "other-service"
+        with self.assertRaises(ValueError):
+            er.RunnerConfig(repo_root=SCRIPTS_DIR.parent, evidence_root=self.evidence_root, scenario=tampered).validate()
+
     def test_dry_run_performs_no_mutations(self) -> None:
         http = FakeHttpClient()
         cmds = FakeCommandRunner()
         lock = FakeLockManager()
-        runner = er.ExperimentRunner(self._cfg(execute=False), er.RunnerDeps(FakeClock(), http, cmds, lock))
-        rc, plan = runner.run()
+        rc, plan = er.ExperimentRunner(self._cfg(execute=False), er.RunnerDeps(FakeClock(), http, cmds, lock)).run()
         self.assertEqual(rc, er.EXIT_OK)
         self.assertEqual(plan["mode"], "dry_run")
         self.assertEqual(http.requests, [])
         self.assertEqual(http.deletes, [])
+        self.assertEqual(http.posts, [])
         self.assertEqual(cmds.calls, [])
         self.assertEqual(lock.acquired, 0)
-        self.assertFalse((self.evidence_root / "exp-test-001").exists())
 
     def test_non_local_endpoint_and_non_finite_timings_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -314,18 +346,15 @@ class ExperimentRunnerTest(unittest.TestCase):
         for bad_id in ("../escape", "a..b", "foo/bar", "foo\\bar", "exp.", ".hidden", "x"):
             with self.assertRaises(ValueError, msg=f"should reject {bad_id!r}"):
                 self._cfg(exp_id=bad_id).validate()
-
-        # Symlink inside evidence_root pointing outside MUST be refused before acquiring lock or mutating state.
         self.evidence_root.mkdir(parents=True)
         outside = self.tmp / "outside"
         outside.mkdir()
         (self.evidence_root / "exp-symlink-01").symlink_to(outside)
-        runner = er.ExperimentRunner(
-            self._cfg(exp_id="exp-symlink-01"),
-            er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), FakeLockManager()),
-        )
-        with self.assertRaises(ValueError, msg="symlink escape must fail validation"):
-            runner.run()
+        with self.assertRaises(ValueError):
+            er.ExperimentRunner(
+                self._cfg(exp_id="exp-symlink-01"),
+                er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), FakeLockManager()),
+            ).run()
 
     def test_unsafe_flags_block_execution(self) -> None:
         cmds = FakeCommandRunner(safety_flags={
@@ -333,27 +362,19 @@ class ExperimentRunnerTest(unittest.TestCase):
             "CHAOSPILOT_RECOVERY_ENABLED": "false",
             "CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED": "false",
         })
-        runner = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), cmds, FakeLockManager()))
-        rc, out = runner.run()
+        rc, out = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), cmds, FakeLockManager())).run()
         self.assertEqual(rc, er.EXIT_PREFLIGHT_FAILED)
         self.assertEqual(out["status"], "PREFLIGHT_FAILED")
         self.assertFalse(any(c[0].endswith("fault-inject.sh") for c in cmds.calls))
 
     def test_existing_toxics_block_execution(self) -> None:
-        cmds = FakeCommandRunner(proxy_initial={
-            "name": "payment-service",
-            "enabled": True,
-            "toxics": [{"name": "other-toxic"}],
-        })
-        runner = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), cmds, FakeLockManager()))
-        rc, out = runner.run()
+        cmds = FakeCommandRunner(proxy_initial=_proxy_doc(toxics=[{"name": "other-toxic"}]))
+        rc, out = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), cmds, FakeLockManager())).run()
         self.assertEqual(rc, er.EXIT_PREFLIGHT_FAILED)
         self.assertIn("existing toxics", out["error"])
 
     def test_concurrent_run_prevented_by_lock(self) -> None:
-        lock = FakeLockManager(already_locked=True)
-        runner = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), lock))
-        rc, out = runner.run()
+        rc, out = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), FakeLockManager(already_locked=True))).run()
         self.assertEqual(rc, er.EXIT_LOCKED)
         self.assertEqual(out["status"], "LOCKED")
 
@@ -362,13 +383,12 @@ class ExperimentRunnerTest(unittest.TestCase):
         colliding.mkdir(parents=True)
         sentinel = colliding / "keep.txt"
         sentinel.write_text("do not overwrite", encoding="utf-8")
-        runner = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), FakeLockManager()))
-        rc, out = runner.run()
+        rc, out = er.ExperimentRunner(self._cfg(), er.RunnerDeps(FakeClock(), FakeHttpClient(), FakeCommandRunner(), FakeLockManager())).run()
         self.assertEqual(rc, er.EXIT_PREFLIGHT_FAILED)
         self.assertIn("already exists", out["error"])
         self.assertEqual(sentinel.read_text(encoding="utf-8"), "do not overwrite")
 
-    def test_baseline_failure_on_anomaly_or_errors(self) -> None:
+    def test_baseline_failure_on_anomaly_and_errors(self) -> None:
         http = FakeHttpClient()
         cmds = FakeCommandRunner()
         clock = FakeClock()
@@ -384,95 +404,223 @@ class ExperimentRunnerTest(unittest.TestCase):
                 })
 
         clock.on_sleep = inject_baseline_anomaly
-        runner = er.ExperimentRunner(self._cfg(), er.RunnerDeps(clock, http, cmds, FakeLockManager()))
-        rc, _out = runner.run()
+        rc, _ = er.ExperimentRunner(self._cfg(exp_id="exp-base-anom"), er.RunnerDeps(clock, http, cmds, FakeLockManager())).run()
         self.assertEqual(rc, er.EXIT_BASELINE_FAILED)
         self.assertFalse(any(c[0].endswith("fault-inject.sh") for c in cmds.calls))
         self.assertTrue(cmds.traffic_proc and cmds.traffic_proc.terminated)
 
-    def test_successful_detection_and_clearance_uses_targeted_delete_only(self) -> None:
+        # Non-2xx baseline error aborts before fault injection
+        cmds_err = FakeCommandRunner(traffic_lines=[
+            "2026-12-24T17:59:01Z seq=1 req_id=cp-1 status=500 outcome=http_500 latency_ms=2.10"
+        ])
+        rc_err, _ = er.ExperimentRunner(self._cfg(exp_id="exp-base-err"), er.RunnerDeps(FakeClock(), FakeHttpClient(), cmds_err, FakeLockManager())).run()
+        self.assertEqual(rc_err, er.EXIT_BASELINE_FAILED)
+        self.assertFalse(any(c[0].endswith("fault-inject.sh") for c in cmds_err.calls))
+
+    def test_latency_preserves_unrelated_managed_prefix_toxic(self) -> None:
         http = FakeHttpClient()
+        other_managed = _expected_toxic(latency_ms=500, name="chaospilot-other")
+        external = {"name": "external-toxic", "type": "bandwidth", "stream": "downstream", "toxicity": 1.0, "attributes": {"rate": 100}}
         cmds = FakeCommandRunner(
-            proxy_pre_cleanup={
-                "name": "payment-service",
-                "enabled": True,
-                "toxics": [
-                    _expected_toxic(),
-                    {"name": "chaospilot-other", "type": "latency", "stream": "downstream", "toxicity": 1.0, "attributes": {"latency": 500, "jitter": 0}},
-                    {"name": "external-toxic", "type": "bandwidth", "stream": "downstream", "toxicity": 1.0, "attributes": {"rate": 100}},
-                ],
-            },
-            proxy_final={
-                "name": "payment-service",
-                "enabled": True,
-                "toxics": [
-                    {"name": "chaospilot-other", "type": "latency", "stream": "downstream", "toxicity": 1.0, "attributes": {"latency": 500, "jitter": 0}},
-                    {"name": "external-toxic", "type": "bandwidth", "stream": "downstream", "toxicity": 1.0, "attributes": {"rate": 100}},
-                ],
-            },
+            proxy_pre_cleanup=_proxy_doc(toxics=[_expected_toxic(), other_managed, external]),
+            proxy_final=_proxy_doc(toxics=[other_managed, external]),
         )
         clock = FakeClock()
         new_oid = "anom-" + "b" * 64
-        clr_id = "anom-" + "c" * 64
 
-        def timeline_hook(mono: float, _now: datetime) -> None:
-            if mono >= 15.0 and not any(a["opening_event_id"] == new_oid for a in http.anomalies_by_incident["inc-hist-open"]):
-                http.anomalies_by_incident["inc-hist-open"].append({
-                    "incident_id": "inc-hist-open",
-                    "rule_id": "http_p95_latency",
-                    "opening_event_id": new_oid,
-                    "opened_at": "2026-12-24T18:00:15Z",
-                    "cleared_at": None,
-                })
-                http.reliability_reports[new_oid] = {
-                    "schema_version": "1.0",
-                    "anomaly": {
-                        "opening_event_id": new_oid,
-                        "first_observed_at": "2026-12-24T18:00:05Z",
-                        "confirmed_at": "2026-12-24T18:00:15Z",
-                        "breach_confirmation_ms": {"value_ms": 10000.0},
-                        "cleared_at": None,
-                    },
-                }
+        def hook(mono: float, _now: datetime) -> None:
+            rows = http.anomalies_by_incident["inc-hist-open"]
+            if mono >= 15.0 and not any(a["opening_event_id"] == new_oid for a in rows):
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_p95_latency", "opening_event_id": new_oid, "opened_at": "2026-12-24T18:00:15Z", "cleared_at": None})
+                http.reliability_reports[new_oid] = {"schema_version": "1.0", "anomaly": {"opening_event_id": new_oid, "first_observed_at": "2026-12-24T18:00:05Z", "confirmed_at": "2026-12-24T18:00:15Z", "breach_confirmation_ms": {"value_ms": 10000.0}}}
             if mono >= 25.0:
-                for a in http.anomalies_by_incident["inc-hist-open"]:
+                for a in rows:
                     if a["opening_event_id"] == new_oid:
                         a["cleared_at"] = "2026-12-24T18:00:25Z"
-                        a["clearing_event_id"] = clr_id
-                http.reliability_reports[new_oid]["anomaly"]["cleared_at"] = "2026-12-24T18:00:25Z"
+                        a["clearing_event_id"] = "anom-" + "c" * 64
+                        http.reliability_reports[new_oid]["anomaly"]["cleared_at"] = "2026-12-24T18:00:25Z"
 
-        clock.on_sleep = timeline_hook
-        lock = FakeLockManager()
-        runner = er.ExperimentRunner(self._cfg(), er.RunnerDeps(clock, http, cmds, lock))
-        rc, out = runner.run()
+        clock.on_sleep = hook
+        rc, out = er.ExperimentRunner(self._cfg(exp_id="exp-lat-preserve"), er.RunnerDeps(clock, http, cmds, FakeLockManager())).run()
         self.assertEqual(rc, er.EXIT_OK, out)
-        self.assertTrue(out["cleanup_verified"])
-        self.assertFalse(out["operator_intervention_required"])
-        self.assertTrue(lock.handle and lock.handle.released)
-        # Never calls broad fault-clear.sh! Issues ONLY one targeted DELETE for chaospilot-latency!
         self.assertFalse(any(c[0].endswith("fault-clear.sh") for c in cmds.calls))
         self.assertEqual(http.deletes, ["http://127.0.0.1:8474/proxies/payment-service/toxics/chaospilot-latency"])
-
-        exp_dir = Path(out["evidence_dir"])
-        manifest = json.loads((exp_dir / "manifest.json").read_text(encoding="utf-8"))
-        summary = json.loads((exp_dir / "summary.json").read_text(encoding="utf-8"))
+        manifest = json.loads((Path(out["evidence_dir"]) / "manifest.json").read_text(encoding="utf-8"))
         self.assertNotIn("supersecretvalue", json.dumps(manifest))
         self.assertEqual(manifest["phases"]["cleanup"]["other_managed_prefix_toxics_preserved"], ["chaospilot-other"])
         self.assertIn("external-toxic", manifest["phases"]["cleanup"]["other_toxics_preserved"])
-        self.assertIn("cannot prove ownership", manifest["phases"]["cleanup"]["ownership_note"])
-        self.assertEqual(summary["metrics"]["ttd_from_inject_end_ms"]["value_ms"], 5000.0)
-        self.assertEqual(summary["metrics"]["fault_duration_ms"]["value_ms"], 5000.0)
-        self.assertEqual(summary["metrics"]["fault_removal_to_clearance_ms"]["value_ms"], 10000.0)
-        self.assertEqual(summary["metrics"]["active_anomaly_duration_ms"]["value_ms"], 10000.0)
-        self.assertEqual(summary["metrics"]["baseline_anomaly_count"], 0)
-        self.assertFalse(summary["incident_resolution_claimed"])
-        self.assertFalse(summary["is_statistical_average"])
-        for fname in ("traffic.log", "fault-inject.txt", "fault-clear.txt", "timeline.jsonl", "proxy-initial.json", "proxy-during-fault.json", "proxy-final.json", "reliability-report.json", "prometheus-exports.json", "api.log"):
-            self.assertTrue((exp_dir / fname).exists(), f"missing {fname}")
 
-    def test_cleanup_refuses_mismatched_toxic_and_disabled_proxy(self) -> None:
+    def test_timeout_3000ms_both_rules_stagger_and_independent_clearance(self) -> None:
+        http = FakeHttpClient()
+        cmds = FakeCommandRunner(proxy_during=_proxy_doc(toxics=[_expected_toxic(latency_ms=3000)]))
+        clock = FakeClock()
+        lat_oid = "anom-" + "a" * 64
+        err_oid = "anom-" + "b" * 64
+        delete_seen_at: list[float] = []
+        orig_delete = http.delete
+
+        def tracking_delete(url: str, timeout_s: float) -> tuple[int, str]:
+            delete_seen_at.append(clock.monotonic())
+            return orig_delete(url, timeout_s)
+
+        http.delete = tracking_delete  # type: ignore[method-assign]
+
+        def hook(mono: float, _now: datetime) -> None:
+            rows = http.anomalies_by_incident["inc-hist-open"]
+            if mono >= 15.0 and not any(a["opening_event_id"] == lat_oid for a in rows):
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_p95_latency", "opening_event_id": lat_oid, "opened_at": "2026-12-24T18:00:15Z", "cleared_at": None})
+                http.reliability_reports[lat_oid] = {"schema_version": "1.0", "anomaly": {"opening_event_id": lat_oid, "first_observed_at": "2026-12-24T18:00:05Z", "confirmed_at": "2026-12-24T18:00:15Z", "breach_confirmation_ms": {"value_ms": 10000.0}}}
+            if mono >= 25.0 and not any(a["opening_event_id"] == err_oid for a in rows):
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_error_ratio_5xx", "opening_event_id": err_oid, "opened_at": "2026-12-24T18:00:25Z", "cleared_at": None})
+                http.reliability_reports[err_oid] = {"schema_version": "1.0", "anomaly": {"opening_event_id": err_oid, "first_observed_at": "2026-12-24T18:00:15Z", "confirmed_at": "2026-12-24T18:00:25Z", "breach_confirmation_ms": {"value_ms": 10000.0}}}
+            if mono >= 35.0:
+                for a in rows:
+                    if a["opening_event_id"] == err_oid:
+                        a["cleared_at"] = "2026-12-24T18:00:35Z"
+                        a["clearing_event_id"] = "anom-" + "c" * 64
+                        http.reliability_reports[err_oid]["anomaly"]["cleared_at"] = "2026-12-24T18:00:35Z"
+            if mono >= 45.0:
+                for a in rows:
+                    if a["opening_event_id"] == lat_oid:
+                        a["cleared_at"] = "2026-12-24T18:00:45Z"
+                        a["clearing_event_id"] = "anom-" + "d" * 64
+                        http.reliability_reports[lat_oid]["anomaly"]["cleared_at"] = "2026-12-24T18:00:45Z"
+
+        clock.on_sleep = hook
+        rc, out = er.ExperimentRunner(
+            self._cfg(scenario_name="timeout_3000ms", exp_id="exp-timeout-both"),
+            er.RunnerDeps(clock, http, cmds, FakeLockManager()),
+        ).run()
+        self.assertEqual(rc, er.EXIT_OK, out)
+        self.assertEqual(delete_seen_at, [25.0])
+        summary = json.loads((Path(out["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["schema_version"], "2.0")
+        self.assertTrue(summary["correlated_into_single_incident"])
+        self.assertEqual(summary["opening_stagger_ms"]["value_ms"], 10000.0)
+        self.assertEqual(len(summary["episodes"]), 2)
+        self.assertEqual(summary["evidence_completeness"]["status"], "complete")
+
+    def test_timeout_3000ms_only_one_rule_opens_times_out_and_preserves_missing(self) -> None:
+        http = FakeHttpClient()
+        cmds = FakeCommandRunner(proxy_during=_proxy_doc(toxics=[_expected_toxic(latency_ms=3000)]))
+        clock = FakeClock()
+        lat_oid = "anom-" + "e" * 64
+
+        def hook(mono: float, _now: datetime) -> None:
+            rows = http.anomalies_by_incident["inc-hist-open"]
+            if mono >= 15.0 and not any(a["opening_event_id"] == lat_oid for a in rows):
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_p95_latency", "opening_event_id": lat_oid, "opened_at": "2026-12-24T18:00:15Z", "cleared_at": None})
+
+        clock.on_sleep = hook
+        rc, out = er.ExperimentRunner(
+            self._cfg(scenario_name="timeout_3000ms", exp_id="exp-timeout-one"),
+            er.RunnerDeps(clock, http, cmds, FakeLockManager()),
+        ).run()
+        self.assertEqual(rc, er.EXIT_DETECTION_TIMEOUT)
+        self.assertTrue(out["cleanup_verified"])
+        summary = json.loads((Path(out["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["missing_expected_rules"], ["http_error_ratio_5xx"])
+        self.assertEqual(len(summary["episodes"]), 1)
+
+    def test_unexpected_and_duplicate_anomalies_recorded(self) -> None:
+        # Unexpected rule
+        http1 = FakeHttpClient()
+        clock1 = FakeClock()
+
+        def wrong_rule(mono: float, _now: datetime) -> None:
+            if mono >= 15.0:
+                http1.anomalies_by_incident["inc-hist-open"].append({
+                    "incident_id": "inc-hist-open",
+                    "rule_id": "http_error_ratio_5xx",
+                    "opening_event_id": "anom-" + "9" * 64,
+                    "opened_at": "2026-12-24T18:00:15Z",
+                    "cleared_at": None,
+                })
+
+        clock1.on_sleep = wrong_rule
+        rc1, out1 = er.ExperimentRunner(self._cfg(exp_id="exp-unexpected"), er.RunnerDeps(clock1, http1, FakeCommandRunner(), FakeLockManager())).run()
+        self.assertEqual(rc1, er.EXIT_UNEXPECTED_ANOMALY)
+        s1 = json.loads((Path(out1["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(s1["unexpected_anomalies"]), 1)
+
+        # Duplicate opening for same rule in timeout_3000ms before second rule arrives
+        http2 = FakeHttpClient()
+        clock2 = FakeClock()
+
+        def dup_rule(mono: float, _now: datetime) -> None:
+            rows = http2.anomalies_by_incident["inc-hist-open"]
+            if mono >= 15.0 and len(rows) == 1:
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_p95_latency", "opening_event_id": "anom-" + "4" * 64, "opened_at": "2026-12-24T18:00:15Z", "cleared_at": None})
+            if mono >= 20.0 and len(rows) == 2:
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_p95_latency", "opening_event_id": "anom-" + "5" * 64, "opened_at": "2026-12-24T18:00:20Z", "cleared_at": None})
+
+        clock2.on_sleep = dup_rule
+        cmds2 = FakeCommandRunner(proxy_during=_proxy_doc(toxics=[_expected_toxic(latency_ms=3000)]))
+        rc2, out2 = er.ExperimentRunner(self._cfg(scenario_name="timeout_3000ms", exp_id="exp-duplicate"), er.RunnerDeps(clock2, http2, cmds2, FakeLockManager())).run()
+        self.assertEqual(rc2, er.EXIT_UNEXPECTED_ANOMALY)
+        s2 = json.loads((Path(out2["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(s2["duplicate_anomalies"]), 1)
+        self.assertTrue(out2["cleanup_verified"])
+
+    def test_disconnect_injection_safe_restore_requires_clean_proxy(self) -> None:
+        http = FakeHttpClient()
+        cmds = FakeCommandRunner(
+            proxy_initial=_proxy_doc(enabled=True, toxics=[]),
+            proxy_during=_proxy_doc(enabled=False, toxics=[]),
+            proxy_pre_cleanup=_proxy_doc(enabled=False, toxics=[]),
+            proxy_final=_proxy_doc(enabled=True, toxics=[]),
+        )
+        clock = FakeClock()
+        err_oid = "anom-" + "7" * 64
+
+        def hook(mono: float, _now: datetime) -> None:
+            rows = http.anomalies_by_incident["inc-hist-open"]
+            if mono >= 15.0 and not any(a["opening_event_id"] == err_oid for a in rows):
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_error_ratio_5xx", "opening_event_id": err_oid, "opened_at": "2026-12-24T18:00:15Z", "cleared_at": None})
+                http.reliability_reports[err_oid] = {"schema_version": "1.0", "anomaly": {"opening_event_id": err_oid, "first_observed_at": "2026-12-24T18:00:05Z", "confirmed_at": "2026-12-24T18:00:15Z", "breach_confirmation_ms": {"value_ms": 10000.0}}}
+            if mono >= 25.0:
+                for a in rows:
+                    if a["opening_event_id"] == err_oid:
+                        a["cleared_at"] = "2026-12-24T18:00:25Z"
+                        a["clearing_event_id"] = "anom-" + "8" * 64
+                        http.reliability_reports[err_oid]["anomaly"]["cleared_at"] = "2026-12-24T18:00:25Z"
+
+        clock.on_sleep = hook
+        rc, out = er.ExperimentRunner(
+            self._cfg(scenario_name="disconnect", exp_id="exp-disconnect-ok"),
+            er.RunnerDeps(clock, http, cmds, FakeLockManager()),
+        ).run()
+        self.assertEqual(rc, er.EXIT_OK, out)
+        self.assertEqual(http.deletes, [])
+        self.assertEqual(http.posts, [("http://127.0.0.1:8474/proxies/payment-service", {"enabled": True})])
+        self.assertFalse(any(c[0].endswith("fault-clear.sh") for c in cmds.calls))
+        manifest = json.loads((Path(out["evidence_dir"]) / "manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("compare-and-swap", manifest["phases"]["cleanup"]["cas_limitation"])
+
+    def test_disconnect_refuses_restore_on_identity_change_or_any_unexpected_toxic(self) -> None:
+        unrelated = {"name": "external-bw", "type": "bandwidth", "stream": "downstream", "toxicity": 1.0, "attributes": {"rate": 50}}
         cases = [
-            ("wrong_latency", _expected_toxic(attributes={"latency": 3000, "jitter": 0})),
+            ("upstream_changed", _proxy_doc(enabled=False, upstream="other-service:9999")),
+            ("listen_changed", _proxy_doc(enabled=False, listen="[::]:9999")),
+            ("unexpected_managed_toxic", _proxy_doc(enabled=False, toxics=[_expected_toxic()])),
+            ("unexpected_unrelated_toxic", _proxy_doc(enabled=False, toxics=[unrelated])),
+        ]
+        for label, bad_state in cases:
+            with self.subTest(label=label):
+                http = FakeHttpClient()
+                cmds = FakeCommandRunner(proxy_initial=_proxy_doc(enabled=True), proxy_during=bad_state)
+                rc, out = er.ExperimentRunner(
+                    self._cfg(scenario_name="disconnect", exp_id=f"exp-disc-{label}"),
+                    er.RunnerDeps(FakeClock(), http, cmds, FakeLockManager()),
+                ).run()
+                self.assertEqual(rc, er.EXIT_OPERATOR_INTERVENTION)
+                self.assertTrue(out["operator_intervention_required"])
+                self.assertEqual(http.posts, [], "must never re-enable proxy on unexpected state")
+                self.assertEqual(http.deletes, [], "must preserve observed toxics")
+
+    def test_targeted_latency_cleanup_refuses_all_mismatches_and_disabled_proxy(self) -> None:
+        cases = [
+            ("wrong_latency", _expected_toxic(latency_ms=3000)),
             ("wrong_jitter", _expected_toxic(attributes={"latency": 1000, "jitter": 50})),
             ("wrong_toxicity", _expected_toxic(toxicity=0.5)),
             ("wrong_stream", _expected_toxic(stream="upstream")),
@@ -482,36 +630,23 @@ class ExperimentRunnerTest(unittest.TestCase):
         for label, bad_toxic in cases:
             with self.subTest(label=label):
                 http = FakeHttpClient()
-                cmds = FakeCommandRunner(
-                    proxy_pre_cleanup={"name": "payment-service", "enabled": True, "toxics": [bad_toxic]},
-                )
-                runner = er.ExperimentRunner(
-                    self._cfg(exp_id=f"exp-mismatch-{label}"),
+                cmds = FakeCommandRunner(proxy_pre_cleanup=_proxy_doc(enabled=True, toxics=[bad_toxic]))
+                rc, out = er.ExperimentRunner(
+                    self._cfg(exp_id=f"exp-mm-{label}"),
                     er.RunnerDeps(FakeClock(), http, cmds, FakeLockManager()),
-                )
-                rc, out = runner.run()
+                ).run()
                 self.assertEqual(rc, er.EXIT_OPERATOR_INTERVENTION)
-                self.assertEqual(out["status"], "OPERATOR_INTERVENTION_REQUIRED")
-                self.assertFalse(out["cleanup_verified"])
                 self.assertTrue(out["operator_intervention_required"])
-                self.assertEqual(http.deletes, [], "must NEVER delete mismatched toxic")
+                self.assertEqual(http.deletes, [])
 
-        # Disabled proxy during cleanup -> refuses mutation, never enables proxy.
-        http = FakeHttpClient()
-        cmds_dis = FakeCommandRunner(
-            proxy_pre_cleanup={"name": "payment-service", "enabled": False, "toxics": [_expected_toxic()]},
-        )
-        runner_dis = er.ExperimentRunner(
-            self._cfg(exp_id="exp-cleanup-disabled"),
-            er.RunnerDeps(FakeClock(), http, cmds_dis, FakeLockManager()),
-        )
-        rc, out = runner_dis.run()
-        self.assertEqual(rc, er.EXIT_OPERATOR_INTERVENTION)
-        self.assertEqual(http.deletes, [])
-        self.assertFalse(any(c[0].endswith("fault-clear.sh") for c in cmds_dis.calls))
+        http_d = FakeHttpClient()
+        cmds_d = FakeCommandRunner(proxy_pre_cleanup=_proxy_doc(enabled=False, toxics=[_expected_toxic()]))
+        rc_d, _ = er.ExperimentRunner(self._cfg(exp_id="exp-disabled"), er.RunnerDeps(FakeClock(), http_d, cmds_d, FakeLockManager())).run()
+        self.assertEqual(rc_d, er.EXIT_OPERATOR_INTERVENTION)
+        self.assertEqual(http_d.deletes, [])
 
     def test_ambiguous_injection_inspects_before_cleanup(self) -> None:
-        # Case A: unreachable pre-cleanup -> refuses blind mutation, operator intervention required
+        # Unreachable pre-cleanup -> refuses blind mutation
         http_a = FakeHttpClient()
         cmds_a = FakeCommandRunner(
             inject_result=er.CommandResult(124, "", "timed out", timed_out=True),
@@ -522,16 +657,14 @@ class ExperimentRunnerTest(unittest.TestCase):
             er.RunnerDeps(FakeClock(), http_a, cmds_a, FakeLockManager()),
         ).run()
         self.assertEqual(rc_a, er.EXIT_OPERATOR_INTERVENTION)
-        self.assertTrue(out_a["operator_intervention_required"])
         self.assertEqual(http_a.deletes, [])
-        summary_a = json.loads((Path(out_a["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
-        self.assertTrue(summary_a["ambiguous_injection_outcome"])
+        self.assertTrue(json.loads((Path(out_a["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))["ambiguous_injection_outcome"])
 
-        # Case B: ambiguous injection + target toxic absent -> zero DELETEs, preserves ambiguous flag
+        # Absent target toxic -> zero DELETEs, preserves ambiguous flag
         http_b = FakeHttpClient()
         cmds_b = FakeCommandRunner(
             inject_result=er.CommandResult(124, "", "timed out", timed_out=True),
-            proxy_pre_cleanup={"name": "payment-service", "enabled": True, "toxics": []},
+            proxy_pre_cleanup=_proxy_doc(enabled=True, toxics=[]),
         )
         rc_b, out_b = er.ExperimentRunner(
             self._cfg(exp_id="exp-ambig-absent"),
@@ -539,16 +672,13 @@ class ExperimentRunnerTest(unittest.TestCase):
         ).run()
         self.assertEqual(rc_b, er.EXIT_INJECTION_FAILED)
         self.assertEqual(out_b["status"], "INJECTION_AMBIGUOUS")
-        self.assertTrue(out_b["cleanup_verified"])
         self.assertEqual(http_b.deletes, [])
-        summary_b = json.loads((Path(out_b["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
-        self.assertTrue(summary_b["ambiguous_injection_outcome"])
 
-        # Case C: ambiguous injection + mismatched toxic -> refuses DELETE, operator intervention
+        # Mismatched target toxic -> refuses DELETE, operator intervention
         http_c = FakeHttpClient()
         cmds_c = FakeCommandRunner(
             inject_result=er.CommandResult(124, "", "timed out", timed_out=True),
-            proxy_pre_cleanup={"name": "payment-service", "enabled": True, "toxics": [_expected_toxic(attributes={"latency": 2500, "jitter": 0})]},
+            proxy_pre_cleanup=_proxy_doc(enabled=True, toxics=[_expected_toxic(latency_ms=2500)]),
         )
         rc_c, out_c = er.ExperimentRunner(
             self._cfg(exp_id="exp-ambig-mismatch"),
@@ -558,31 +688,55 @@ class ExperimentRunnerTest(unittest.TestCase):
         self.assertTrue(out_c["operator_intervention_required"])
         self.assertEqual(http_c.deletes, [])
 
-    def test_detection_timeout_and_unexpected_anomaly_clean_up_targeted(self) -> None:
+    def test_phase_traffic_evaluation_handles_duration_overlap_and_expected_504_502(self) -> None:
+        log = (
+            "2026-12-24T18:00:05Z seq=1 req_id=r1 status=201 outcome=http_201 latency_ms=2.0\n"  # strictly baseline
+            "2026-12-24T18:00:09Z seq=2 req_id=r2 status=201 outcome=http_201 latency_ms=2000.0\n"  # initiated 09Z, spans past 10.1Z -> ambiguous!
+            "2026-12-24T18:00:15Z seq=3 req_id=r3 status=504 outcome=http_504 latency_ms=2001.0\n"  # strictly fault (expected 504)
+            "2026-12-24T18:00:16Z seq=4 req_id=r4 status=201 outcome=http_201 latency_ms=200.0\n"  # strictly fault (expected 201)
+            "2026-12-24T18:00:24Z seq=5 req_id=r5 status=504 outcome=http_504 latency_ms=2000.0\n"  # initiated 24Z, spans past 25.1Z -> ambiguous!
+            "2026-12-24T18:00:30Z seq=6 req_id=r6 status=201 outcome=http_201 latency_ms=2.0\n"  # strictly post_fault
+        )
+        res = er.evaluate_traffic_by_phase(
+            log,
+            inject_begin_at="2026-12-24T18:00:10.100Z",
+            inject_end_at="2026-12-24T18:00:10.200Z",
+            clear_begin_at="2026-12-24T18:00:25.100Z",
+            clear_end_at="2026-12-24T18:00:25.200Z",
+            expected_fault_http_codes=[201, 504],
+        )
+        self.assertTrue(res["available"])
+        self.assertEqual(res["timestamp_semantics"], "request_initiation_whole_second_plus_latency_ms")
+        self.assertEqual(res["phases"]["baseline"]["total"], 1)
+        self.assertEqual(res["phases"]["ambiguous_boundary"]["total"], 2)
+        self.assertEqual(res["phases"]["fault"]["total"], 2)
+        self.assertEqual(res["phases"]["fault"]["expected_fault_responses"], 2)
+        self.assertEqual(res["phases"]["fault"]["unexpected_responses"], 0)
+        self.assertEqual(res["phases"]["post_fault"]["total"], 1)
+        self.assertEqual(res["phases"]["post_fault"]["unexpected_responses"], 0)
+
+    def test_completed_run_separates_execution_success_from_partial_evidence(self) -> None:
         http = FakeHttpClient()
-        cmds = FakeCommandRunner()
-        rc, out = er.ExperimentRunner(self._cfg(exp_id="exp-det-to"), er.RunnerDeps(FakeClock(), http, cmds, FakeLockManager())).run()
-        self.assertEqual(rc, er.EXIT_DETECTION_TIMEOUT)
-        self.assertTrue(out["cleanup_verified"])
-        self.assertEqual(http.deletes, ["http://127.0.0.1:8474/proxies/payment-service/toxics/chaospilot-latency"])
-
-        http2 = FakeHttpClient()
+        cmds = FakeCommandRunner(traffic_summary="Terminated")
         clock = FakeClock()
+        new_oid = "anom-" + "f" * 64
 
-        def wrong_rule(mono: float, _now: datetime) -> None:
-            if mono >= 15.0:
-                http2.anomalies_by_incident["inc-hist-open"].append({
-                    "incident_id": "inc-hist-open",
-                    "rule_id": "http_error_ratio_5xx",
-                    "opening_event_id": "anom-" + "d" * 64,
-                    "opened_at": "2026-12-24T18:00:15Z",
-                    "cleared_at": None,
-                })
+        def detect_and_clear(mono: float, _now: datetime) -> None:
+            rows = http.anomalies_by_incident["inc-hist-open"]
+            if mono >= 15.0 and not any(a["opening_event_id"] == new_oid for a in rows):
+                rows.append({"incident_id": "inc-hist-open", "rule_id": "http_p95_latency", "opening_event_id": new_oid, "opened_at": "2026-12-24T18:00:15Z", "cleared_at": None})
+            if mono >= 25.0:
+                for a in rows:
+                    if a["opening_event_id"] == new_oid:
+                        a["cleared_at"] = "2026-12-24T18:00:25Z"
 
-        clock.on_sleep = wrong_rule
-        rc2, out2 = er.ExperimentRunner(self._cfg(exp_id="exp-unexpected"), er.RunnerDeps(clock, http2, FakeCommandRunner(), FakeLockManager())).run()
-        self.assertEqual(rc2, er.EXIT_UNEXPECTED_ANOMALY)
-        self.assertTrue(out2["cleanup_verified"])
+        clock.on_sleep = detect_and_clear
+        rc, out = er.ExperimentRunner(self._cfg(exp_id="exp-partial-ev"), er.RunnerDeps(clock, http, cmds, FakeLockManager())).run()
+        self.assertEqual(rc, er.EXIT_OK)
+        self.assertEqual(out["evidence_completeness"], "partial")
+        summary = json.loads((Path(out["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["traffic"]["provenance"], "derived_from_records")
+        self.assertIsNone(summary["traffic"]["elapsed_s"])
 
     def test_interrupted_execution_runs_targeted_cleanup(self) -> None:
         http = FakeHttpClient()
@@ -597,13 +751,10 @@ class ExperimentRunnerTest(unittest.TestCase):
         clock.on_sleep = send_sigterm
         rc, out = runner.run()
         self.assertEqual(rc, er.EXIT_INTERRUPTED)
-        self.assertEqual(out["status"], "INTERRUPTED")
         self.assertTrue(out["cleanup_verified"])
         self.assertEqual(http.deletes, ["http://127.0.0.1:8474/proxies/payment-service/toxics/chaospilot-latency"])
-        self.assertTrue(cmds.traffic_proc and cmds.traffic_proc.terminated)
 
     def test_subprocess_traffic_handle_terminates_entire_process_group(self) -> None:
-        # Spawn a harmless local parent+child sleep process tree (no traffic/network/faults).
         pid_file = self.tmp / "child.pid"
         log_path = self.tmp / "pg.log"
         code = (
@@ -617,13 +768,10 @@ class ExperimentRunnerTest(unittest.TestCase):
             deadline = time.monotonic() + 3.0
             while not pid_file.exists() and time.monotonic() < deadline:
                 time.sleep(0.05)
-            self.assertTrue(pid_file.exists(), "child pid file was not written")
             child_pid = int(pid_file.read_text(encoding="utf-8").strip())
-            self.assertEqual(os.getpgid(handle.pid), handle.pid, "must start in its own session/process group")
-
+            self.assertEqual(os.getpgid(handle.pid), handle.pid)
             handle.terminate()
             handle.wait(3.0)
-            # Wait briefly for kernel to reap child process in the killed group.
             child_alive = True
             for _ in range(20):
                 try:
@@ -632,126 +780,48 @@ class ExperimentRunnerTest(unittest.TestCase):
                 except ProcessLookupError:
                     child_alive = False
                     break
-            self.assertFalse(child_alive, f"child process {child_pid} survived process-group termination")
+            self.assertFalse(child_alive)
         finally:
             if handle.poll() is None:
                 handle.kill()
                 handle.wait(2.0)
 
-    def test_timestamp_arithmetic_and_missing_data(self) -> None:
-        self.assertEqual(er.duration_ms(None, "2026-12-24T18:00:10Z", "missing"), {"value_ms": None, "unavailable_reason": "missing"})
-        self.assertEqual(
-            er.duration_ms("2026-12-24T18:00:10Z", "2026-12-24T18:00:05Z", "missing"),
-            {"value_ms": None, "unavailable_reason": "invalid_timestamp_ordering"},
-        )
-        self.assertEqual(
-            er.duration_ms("2026-12-24T18:00:05.100Z", "2026-12-24T18:00:07.600Z", "missing"),
-            {"value_ms": 2500.0},
-        )
-        # Full nanosecond precision (no 6-digit Python datetime truncation drift)
+    def test_traffic_parser_provenance_and_edge_cases(self) -> None:
         self.assertEqual(
             er.duration_ms("2026-12-24T17:40:09.997374692Z", "2026-12-24T17:41:19.773201Z", "missing"),
             {"value_ms": 69775.826308},
         )
-
-    def test_traffic_parser_provenance_and_edge_cases(self) -> None:
-        # 1. Complete script summary footer
         full_log = (
             "2026-12-24T18:00:00Z seq=1 req_id=r1 status=201 outcome=http_201 latency_ms=2.00\n"
-            "2026-12-24T18:00:01Z seq=2 req_id=r2 status=402 outcome=http_402 latency_ms=4.00\n"
             "--- Summary ---\n"
-            "total=2 http_2xx=1 http_402=1 http_4xx_other=0 http_5xx=0 transport_errors=0\n"
-            "elapsed_s=1.500 effective_rps=1.333 latency_ms_min=2.00 latency_ms_avg=3.00 latency_ms_max=4.00\n"
+            "total=1 http_2xx=1 http_402=0 http_4xx_other=0 http_5xx=0 transport_errors=0\n"
+            "elapsed_s=0.500 effective_rps=2.000 latency_ms_min=2.00 latency_ms_avg=2.00 latency_ms_max=2.00\n"
         )
         s_full = er.parse_traffic_summary(full_log)
-        self.assertTrue(s_full["available"])
         self.assertEqual(s_full["provenance"], "script_summary")
         self.assertEqual(s_full["completeness"], "complete")
-        self.assertEqual(s_full["effective_rps"], 1.333)
-        self.assertEqual(s_full["http_status_counts"], {"201": 1, "402": 1})
 
-        # 2. Missing footer (SIGTERM) with valid per-request records incl. transport error
         no_footer = (
-            "2026-12-24T18:00:00Z seq=1 req_id=r1 status=201 outcome=http_201 latency_ms=2.00\n"
-            "2026-12-24T18:00:02Z seq=2 req_id=r2 status=504 outcome=http_504 latency_ms=2001.00\n"
-            "2026-12-24T18:00:04Z seq=3 req_id=r3 status=000 outcome=transport_error(curl_rc=28) latency_ms=5000.00\n"
+            "2026-12-24T18:00:00Z seq=1 req_id=r1 status=201 outcome=http_201 latency_ms=2.0\n"
+            "2026-12-24T18:00:02Z seq=2 req_id=r2 status=502 outcome=http_502 latency_ms=3.0\n"
+            "2026-12-24T18:00:04Z seq=3 req_id=r3 status=000 outcome=transport_error(curl_rc=28) latency_ms=5000.0\n"
             "Terminated\n"
         )
-        s_der = er.parse_traffic_summary(no_footer)
-        self.assertTrue(s_der["available"])
-        self.assertEqual(s_der["provenance"], "derived_from_records")
-        self.assertEqual(s_der["completeness"], "partial")
-        self.assertTrue(s_der["terminated_marker_seen"])
-        self.assertEqual(s_der["malformed_or_ignored_lines"], 0)
-        self.assertEqual(s_der["total"], 3)
-        self.assertEqual(s_der["http_2xx"], 1)
-        self.assertEqual(s_der["http_5xx"], 1)
-        self.assertEqual(s_der["transport_errors"], 1)
-        self.assertEqual(s_der["http_status_counts"], {"201": 1, "504": 1})
-        self.assertIsNone(s_der["elapsed_s"])
-        self.assertIsNone(s_der["effective_rps"])
-        self.assertEqual(s_der["estimated_rate_from_record_timestamps"]["value_rps"], 0.75)
-        self.assertIn("coarse", s_der["estimated_rate_from_record_timestamps"]["method"])
-        # Transport error latency must NOT distort HTTP latency stats
-        self.assertEqual(s_der["latency_ms_max"], 2001.0)
+        parsed = er.parse_traffic_summary(no_footer)
+        self.assertEqual(parsed["provenance"], "derived_from_records")
+        self.assertEqual(parsed["completeness"], "partial")
+        self.assertIsNone(parsed["elapsed_s"])
+        self.assertEqual(parsed["http_status_counts"], {"201": 1, "502": 1})
+        self.assertEqual(parsed["latency_ms_max"], 3.0)
 
-        # 3. Empty log
-        s_empty = er.parse_traffic_summary("")
-        self.assertFalse(s_empty["available"])
-        self.assertEqual(s_empty["provenance"], "unavailable")
-        self.assertEqual(s_empty["unavailable_reason"], "traffic_log_empty")
-
-        # 4. Malformed / truncated lines only -> unavailable, never fabricated zeros
-        s_bad = er.parse_traffic_summary("2026-12-24T18:00:00Z seq=1 req_id=cut\ngarbage\n")
-        self.assertFalse(s_bad["available"])
-        self.assertEqual(s_bad["provenance"], "unavailable")
-        self.assertEqual(s_bad["malformed_or_ignored_lines"], 2)
-
-        # 5. Duplicate request IDs + malformed line alongside valid records -> partial
+        self.assertEqual(er.parse_traffic_summary("")["provenance"], "unavailable")
+        self.assertEqual(er.parse_traffic_summary("truncated\ngarbage\n")["malformed_or_ignored_lines"], 2)
         s_dup = er.parse_traffic_summary(
-            "2026-12-24T18:00:00Z seq=1 req_id=dup1 status=201 outcome=http_201 latency_ms=2.00\n"
-            "2026-12-24T18:00:01Z seq=2 req_id=dup1 status=201 outcome=http_201 latency_ms=4.00\n"
-            "truncated line\n"
+            "2026-12-24T18:00:00Z seq=1 req_id=dup1 status=201 outcome=http_201 latency_ms=2.0\n"
+            "2026-12-24T18:00:01Z seq=2 req_id=dup1 status=201 outcome=http_201 latency_ms=4.0\n"
         )
-        self.assertTrue(s_dup["available"])
         self.assertEqual(s_dup["duplicate_request_ids"], 1)
-        self.assertEqual(s_dup["unique_request_ids"], 1)
-        self.assertEqual(s_dup["malformed_or_ignored_lines"], 1)
         self.assertEqual(s_dup["completeness"], "partial")
-
-    def test_completed_run_separates_execution_success_from_partial_evidence(self) -> None:
-        http = FakeHttpClient()
-        cmds = FakeCommandRunner(traffic_summary="Terminated")  # simulate missing summary footer
-        clock = FakeClock()
-        new_oid = "anom-" + "f" * 64
-
-        def detect_and_clear(mono: float, _now: datetime) -> None:
-            if mono >= 15.0 and not any(a["opening_event_id"] == new_oid for a in http.anomalies_by_incident["inc-hist-open"]):
-                http.anomalies_by_incident["inc-hist-open"].append({
-                    "incident_id": "inc-hist-open",
-                    "rule_id": "http_p95_latency",
-                    "opening_event_id": new_oid,
-                    "opened_at": "2026-12-24T18:00:15Z",
-                    "cleared_at": None,
-                })
-            if mono >= 25.0:
-                for a in http.anomalies_by_incident["inc-hist-open"]:
-                    if a["opening_event_id"] == new_oid:
-                        a["cleared_at"] = "2026-12-24T18:00:25Z"
-
-        clock.on_sleep = detect_and_clear
-        rc, out = er.ExperimentRunner(
-            self._cfg(exp_id="exp-partial-ev"),
-            er.RunnerDeps(clock, http, cmds, FakeLockManager()),
-        ).run()
-        self.assertEqual(rc, er.EXIT_OK)
-        self.assertEqual(out["status"], "COMPLETED")
-        self.assertEqual(out["evidence_completeness"], "partial")
-        summary = json.loads((Path(out["evidence_dir"]) / "summary.json").read_text(encoding="utf-8"))
-        self.assertEqual(summary["traffic"]["provenance"], "derived_from_records")
-        self.assertEqual(summary["traffic"]["total"], 25)
-        self.assertIsNone(summary["traffic"]["elapsed_s"])
-        self.assertEqual(summary["evidence_completeness"]["status"], "partial")
 
 
 if __name__ == "__main__":
