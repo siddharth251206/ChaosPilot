@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "exp-022-latency-01",
+  "status": "COMPLETED",
+  "exit_code": 0,
+  "error": null,
+  "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+  "opening_event_id": "anom-d38f040cb9af8e9eeff1990667295d9b9144100338f1907563b9961b2f270253",
+  "ground_truth_timestamps": {
+    "fault_inject_begin_at": "2026-12-24T17:50:10.855021Z",
+    "fault_inject_end_at": "2026-12-24T17:50:10.919310Z",
+    "fault_clear_begin_at": "2026-12-24T17:50:35.936499Z",
+    "fault_clear_end_at": "2026-12-24T17:50:35.954407Z",
+    "anomaly_first_observed_at": "2026-12-24T17:50:24.178232063Z",
+    "anomaly_confirmed_at": "2026-12-24T17:50:34.178487867Z",
+    "anomaly_cleared_at": "2026-12-24T17:51:43.94232Z"
+  },
+  "metrics": {
+    "ttd_from_inject_end_ms": {
+      "value_ms": 23259.177867
+    },
+    "ttd_from_inject_begin_ms": {
+      "value_ms": 23323.466867
+    },
+    "first_observed_to_confirmation_ms": {
+      "value_ms": 10000.255804
+    },
+    "fault_duration_ms": {
+      "value_ms": 25035.097
+    },
+    "fault_removal_to_clearance_ms": {
+      "value_ms": 67987.913
+    },
+    "active_anomaly_duration_ms": {
+      "value_ms": 69763.832133
+    },
+    "baseline_anomaly_count": 0
+  },
+  "traffic": {
+    "available": true,
+    "provenance": "script_summary",
+    "completeness": "complete",
+    "total": 275,
+    "http_2xx": 275,
+    "http_402": 0,
+    "http_4xx_other": 0,
+    "http_5xx": 0,
+    "transport_errors": 0,
+    "malformed_or_ignored_lines": 0,
+    "duplicate_request_ids": 0,
+    "terminated_marker_seen": false,
+    "http_status_counts": {
+      "201": 275
+    },
+    "elapsed_s": 165.135,
+    "effective_rps": 1.665,
+    "latency_ms_min": 1.68,
+    "latency_ms_avg": 62.52,
+    "latency_ms_max": 1019.18
+  },
+  "evidence_completeness": {
+    "status": "complete",
+    "traffic_provenance": "script_summary",
+    "traffic_completeness": "complete",
+    "reliability_report_captured": true,
+    "prometheus_exports_captured": true,
+    "api_log_captured": true,
+    "notes": []
+  },
+  "cleanup_verified": true,
+  "operator_intervention_required": false,
+  "ambiguous_injection_outcome": false,
+  "incident_resolution_claimed": false,
+  "is_statistical_average": false,
+  "disclaimers": [
+    "Single-trial timings are NOT statistical MTTD or MTTR.",
+    "fault_removal_to_clearance_ms measures manual/runner fault removal to anomaly clearance, NOT autonomous MTTR.",
+    "Anomaly clearance does NOT constitute verified incident resolution.",
+    "Ground-truth timestamps are stored here and in manifest.json, not fabricated in the reliability API."
+  ]
+}
