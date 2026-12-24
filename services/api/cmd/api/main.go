@@ -71,19 +71,20 @@ func run(ctx context.Context, logOut io.Writer) error {
 	)
 
 	var (
-		promClient       *prometheus.Client
-		pgDB             *postgres.DB
-		incidentReader   server.IncidentReader
-		evidenceProvider server.EvidenceProvider
-		investigationSvc server.InvestigationService
-		recoveryReader   server.RecoveryReader
-		labRecoverySvc   server.LabRecoveryService
-		operatorToken    string
-		invClient        *investigatorclient.Client
-		triggerTimeout   time.Duration
-		monDone          chan struct{}
-		dispatchDone     chan struct{}
-		verifyDone       chan struct{}
+		promClient        *prometheus.Client
+		pgDB              *postgres.DB
+		incidentReader    server.IncidentReader
+		evidenceProvider  server.EvidenceProvider
+		investigationSvc  server.InvestigationService
+		recoveryReader    server.RecoveryReader
+		reliabilityReader server.ReliabilityReader
+		labRecoverySvc    server.LabRecoveryService
+		operatorToken     string
+		invClient         *investigatorclient.Client
+		triggerTimeout    time.Duration
+		monDone           chan struct{}
+		dispatchDone      chan struct{}
+		verifyDone        chan struct{}
 	)
 	if cfg.MonitorEnabled {
 		promClient, err = prometheus.New(cfg.PrometheusBaseURL, cfg.PrometheusTimeout)
@@ -177,6 +178,7 @@ func run(ctx context.Context, logOut io.Writer) error {
 			monCfg.StateRestorer = detector
 			incidentReader = repo
 			evidenceProvider = evCollector
+			reliabilityReader = repo
 
 			if cfg.InvestigatorEnabled {
 				invClient, err = investigatorclient.New(cfg.InvestigatorBaseURL, cfg.InvestigatorTimeout)
@@ -364,18 +366,19 @@ func run(ctx context.Context, logOut io.Writer) error {
 	}
 
 	srv, err := server.New(server.Options{
-		ListenAddr:       cfg.ListenAddr,
-		ServiceName:      serviceName,
-		Version:          version,
-		ShutdownTimeout:  cfg.ShutdownTimeout,
-		TriggerTimeout:   triggerTimeout,
-		Logger:           logger,
-		IncidentReader:   incidentReader,
-		EvidenceProvider: evidenceProvider,
-		InvestigationSvc: investigationSvc,
-		RecoveryReader:   recoveryReader,
-		LabRecoverySvc:   labRecoverySvc,
-		OperatorToken:    operatorToken,
+		ListenAddr:        cfg.ListenAddr,
+		ServiceName:       serviceName,
+		Version:           version,
+		ShutdownTimeout:   cfg.ShutdownTimeout,
+		TriggerTimeout:    triggerTimeout,
+		Logger:            logger,
+		IncidentReader:    incidentReader,
+		EvidenceProvider:  evidenceProvider,
+		InvestigationSvc:  investigationSvc,
+		RecoveryReader:    recoveryReader,
+		ReliabilityReader: reliabilityReader,
+		LabRecoverySvc:    labRecoverySvc,
+		OperatorToken:     operatorToken,
 	})
 	if err != nil {
 		if pgDB != nil {

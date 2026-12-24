@@ -833,3 +833,29 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Longer timeouts keep manual trigger HTTP connections open up to `135s` in the worst case (`prepare` + `2` slow model attempts), though monitoring cycles continue unaffected on separate goroutines and DB transactions are never held during network I/O.
   * Increasing `max_model_attempts=2` with a `45s` timeout covers one validation retry on malformed output; worst-case paid latency rises accordingly.
 * **Revisit Trigger:** After live end-to-end controlled recovery verification (`Experiment 019`). Post-deployment historical validation (`inv-067e7321e44081fa3827ba78db3bed40`, Experiment 018 `rev=2`) returned `HTTP 201` `COMPLETED` in `3215.527 ms` reusing the frozen evidence digest (`sha256:908e3a21...`) with changed `execution_config_digest` (`sha256:e4998f1e...` → `sha256:f7f8d49f...`). Because `3215.527 ms` is below the prior `15s` limit, that run does **not** prove the longer `45s` timeout caused the success — only that the hardened timeout hierarchy executes cleanly end-to-end.
+
+---
+
+## ADR-038: Read-Only Per-Episode Reliability Reporting Without New Migrations (Phase 10.3.1)
+
+* **Status:** Accepted (Phase 10.3.1 Live-Verified Checkpoint; Zero Migrations)
+* **Date:** 2026-12-24
+* **Context:** ChaosPilot persists complete anomaly episodes (`0001`), immutable audit events (`0001`), investigation revisions (`0003`), automatic dispatch jobs (`0004`), policy decisions & recovery actions (`0005`–`0006`), and post-action verifications (`0007`), but lacked a deterministic HTTP summary API exposing per-episode lifecycle timings without conflating distinct concepts or fabricating unavailable ground-truth metrics.
+* **Decision:**
+  * **Episode-scoped endpoint:** `GET`/`HEAD /api/v1/incidents/{incident_id}/reliability?opening_event_id=anom-...` (`contracts/reliability-report.v1.schema.json`, Draft 2020-12). Requires `opening_event_id` so long-lived incidents (e.g., `inc-ceecf6d7...` spanning 9 episodes) never silently aggregate unrelated episodes.
+  * **Zero new migrations & single MVCC snapshot:** `postgres.GetEpisodeReliabilityReport` executes inside `pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}` across existing tables with `LIMIT 101` bounds (`MaxReportItems = 100`), explicit `truncated` boolean, and per-collection `truncation` flags (`investigations`, `dispatch_jobs`, `recoveries`). The investigations query `LEFT JOIN`s `investigation_dispatch_jobs` (guaranteed `UNIQUE` per `opening_event_id`, so zero row multiplication) so truncation never mislabels automatic investigations as `manual`.
+  * **Pure builder & strict metric semantics (`services/api/internal/reliability`):**
+    * `breach_confirmation_ms = confirmed_at - first_observed_at` (explicitly **not** fault onset → detection / TTD).
+    * `active_duration_ms = cleared_at - confirmed_at` (anomaly clearance is **not** incident resolution).
+    * Investigation revisions stay individually attributable; `model_workflow_duration_ms`, `wall_clock_duration_ms` (`requested_at -> completed_at`), `started_to_completed_ms`, and dispatch `queue_wait_ms` / `total_dispatch_ms` are kept strictly distinct. When `dispatch_jobs` is truncated and an investigation has no SQL-joined dispatch record, `dispatch_mode` reports `"unknown"` (never `"manual"`). Jobs with `investigation_id == null` stay in `unlinked_dispatch_jobs[]`, while linked jobs whose investigation is absent from the bounded slice stay deterministically in `unmatched_linked_dispatch_jobs[]`.
+    * `verification.incident_resolved_at` is **always `null`** in schema `1.0` because neither `incidents` nor `lifecycle_transition(RESOLVED)` audit events persist an explicit `action_id` or `verification_id` (and `recovery_verification_completed` omits `verification_id`). Timestamp proximity alone is never treated as proof of causal resolution attribution (`incident_resolution_reason: "causal_resolution_linkage_not_persisted"` when both incident is `RESOLVED` and verification is `VERIFIED_RECOVERED`); top-level `incident.resolved_at` remains exposed separately as current incident metadata.
+    * `external_ground_truth` (`fault_injected_at` as a nullable RFC 3339 timestamp — **not** a duration — plus `ttd_ms`, `ttr_ms`, `mttd_ms`, `mttr_ms`) is **always** explicitly `null` with documented `unavailable_reason` values because fault-injection timestamps are external ground truth and single-episode reports are never statistical averages.
+    * Invalid timestamp ordering (negative durations) or non-finite/negative persisted durations yield `value_ms: null` with explicit `unavailable_reason` (`"invalid_timestamp_ordering"` / `"invalid_persisted_duration"`) rather than hiding valid persisted rows or returning fabricated zeros or negative numbers.
+* **Alternatives Considered:**
+  * *Adding a materialized `incident_reliability_metrics` table (migration `0008`):* Deferred — all source fields already exist in normalized tables with immutable audit rows; deriving on read avoids dual-write drift and unnecessary schema churn.
+  * *Aggregating at the `incident_id` level only:* Rejected — mixes unrelated episodes and recovery attempts across long-lived incidents.
+  * *Accepting caller-supplied `fault_injected_at` query params:* Deferred — prevents unverified external inputs from masquerading as persisted system ground truth.
+* **Trade-offs & Consequences:**
+  * Read-only API requires one `REPEATABLE READ` transaction touching up to 6 indexed tables; appropriate for low-volume diagnostic reads (`100`-item cap per collection).
+  * Does not expose multi-episode/cross-incident statistical aggregates (`MTTD`/`MTTR`), which remain deferred until a dedicated benchmark harness exists.
+* **Revisit Trigger:** When rebuilding `chaospilot-api` for live verification against Experiment 019 & 020 records, or if cross-incident statistical reporting is explicitly scheduled.
