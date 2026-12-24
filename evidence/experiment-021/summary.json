@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "exp-021-latency-01",
+  "status": "COMPLETED",
+  "exit_code": 0,
+  "error": null,
+  "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+  "opening_event_id": "anom-1e1ce3726d36ce8f2217ff8a071de26db454b7cfa4054d2dbc9f5b8a1805ad23",
+  "ground_truth_timestamps": {
+    "fault_inject_begin_at": "2026-12-24T17:39:44.576721Z",
+    "fault_inject_end_at": "2026-12-24T17:39:44.626270Z",
+    "fault_clear_begin_at": "2026-12-24T17:40:14.678432Z",
+    "fault_clear_end_at": "2026-12-24T17:40:14.711061Z",
+    "anomaly_first_observed_at": "2026-12-24T17:39:59.998340059Z",
+    "anomaly_confirmed_at": "2026-12-24T17:40:09.997374692Z",
+    "anomaly_cleared_at": "2026-12-24T17:41:19.773201Z"
+  },
+  "metrics": {
+    "ttd_from_inject_end_ms": {
+      "value_ms": 25371.104
+    },
+    "ttd_from_inject_begin_ms": {
+      "value_ms": 25420.653
+    },
+    "first_observed_to_confirmation_ms": {
+      "value_ms": 9999.034633
+    },
+    "fault_duration_ms": {
+      "value_ms": 30084.791
+    },
+    "fault_removal_to_clearance_ms": {
+      "value_ms": 65062.14
+    },
+    "active_anomaly_duration_ms": {
+      "value_ms": 69775.827
+    },
+    "baseline_anomaly_count": 0
+  },
+  "traffic": {
+    "available": false,
+    "unavailable_reason": "traffic_summary_not_found"
+  },
+  "cleanup_verified": true,
+  "operator_intervention_required": false,
+  "ambiguous_injection_outcome": false,
+  "incident_resolution_claimed": false,
+  "is_statistical_average": false,
+  "disclaimers": [
+    "Single-trial timings are NOT statistical MTTD or MTTR.",
+    "fault_removal_to_clearance_ms measures manual/runner fault removal to anomaly clearance, NOT autonomous MTTR.",
+    "Anomaly clearance does NOT constitute verified incident resolution.",
+    "Ground-truth timestamps are stored here and in manifest.json, not fabricated in the reliability API."
+  ]
+}

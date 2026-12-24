@@ -1,0 +1,119 @@
+{
+  "schema_version": "1.0",
+  "runner_version": "1.0",
+  "experiment_id": "exp-021-latency-01",
+  "status": "COMPLETED",
+  "started_at": "2026-12-24T17:38:34.802941Z",
+  "updated_at": "2026-12-24T17:41:19.969390Z",
+  "git_commit": "9256be8ee2253e68c0c9d1888d9a4d403fc7263c",
+  "scenario": {
+    "name": "latency_1000ms",
+    "proxy": "payment-service",
+    "toxic_name": "chaospilot-latency",
+    "toxic_type": "latency",
+    "stream": "downstream",
+    "mode": "latency",
+    "latency_ms": 1000,
+    "jitter_ms": 0,
+    "toxicity": "1.0",
+    "expected_service": "order-service",
+    "expected_rule": "http_p95_latency"
+  },
+  "endpoints": {
+    "api_url": "http://127.0.0.1:8080",
+    "prometheus_url": "http://127.0.0.1:9090",
+    "toxiproxy_url": "http://127.0.0.1:8474",
+    "order_url": "http://127.0.0.1:8081/orders"
+  },
+  "timings": {
+    "baseline_duration_s": 70.0,
+    "baseline_min_requests": 20,
+    "detection_timeout_s": 90.0,
+    "clearance_timeout_s": 120.0,
+    "poll_interval_s": 5.0
+  },
+  "preflight": {
+    "checked_at": "2026-12-24T17:38:34.795847Z",
+    "api_ready": true,
+    "prometheus_targets": {
+      "order-service": "up",
+      "payment-service": "up"
+    },
+    "safety_flags": {
+      "CHAOSPILOT_RECOVERY_ENABLED": "false",
+      "CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED": "false",
+      "CHAOSPILOT_AUTO_DISPATCH_ENABLED": "false"
+    },
+    "incident_count": 2,
+    "active_anomaly_count": 0,
+    "git_commit": "9256be8ee2253e68c0c9d1888d9a4d403fc7263c"
+  },
+  "phases": {
+    "baseline": {
+      "started_at": "2026-12-24T17:38:34.809703Z",
+      "finished_at": "2026-12-24T17:39:44.568942Z",
+      "requests_observed": 129,
+      "errors_observed": 0,
+      "baseline_anomaly_count": 0
+    },
+    "injection": {
+      "fault_inject_begin_at": "2026-12-24T17:39:44.576721Z",
+      "fault_inject_end_at": "2026-12-24T17:39:44.626270Z",
+      "command_rc": 0,
+      "confirmed": true,
+      "ambiguous": false
+    },
+    "detection": {
+      "started_at": "2026-12-24T17:39:44.658809Z",
+      "detected_at": "2026-12-24T17:40:14.630219Z",
+      "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+      "opening_event_id": "anom-1e1ce3726d36ce8f2217ff8a071de26db454b7cfa4054d2dbc9f5b8a1805ad23",
+      "service": "order-service",
+      "rule_id": "http_p95_latency",
+      "opened_at": "2026-12-24T17:40:09.997374Z"
+    },
+    "cleanup": {
+      "fault_clear_begin_at": "2026-12-24T17:40:14.678432Z",
+      "fault_clear_end_at": "2026-12-24T17:40:14.711061Z",
+      "action": "deleted_target_toxic",
+      "delete_http_status": 204,
+      "verify_rc": 0,
+      "verified_clean": true,
+      "operator_intervention_required": false,
+      "target_toxic_removed": true,
+      "other_toxics_preserved": [],
+      "other_managed_prefix_toxics_preserved": [],
+      "ambiguous_ownership": false,
+      "reason": null,
+      "ownership_note": "matching configuration alone cannot prove ownership against concurrent out-of-band modifications"
+    },
+    "clearance": {
+      "started_at": "2026-12-24T17:40:14.741287Z",
+      "observed_at": "2026-12-24T17:41:19.825430Z",
+      "cleared_at": "2026-12-24T17:41:19.773201Z",
+      "clearing_event_id": "anom-240e38be7edbe247e67b09defb3fad110b84197b70d81ecd3979aba7b1cbd0fe"
+    },
+    "traffic": {
+      "started": true,
+      "pid": 39992,
+      "rc": -15,
+      "forced_kill": false,
+      "summary": {
+        "available": false,
+        "unavailable_reason": "traffic_summary_not_found"
+      }
+    }
+  },
+  "limitations": [
+    "Best-effort cleanup cannot run after SIGKILL, OOM kill, or host power loss.",
+    "Local flock serializes runner instances only; it cannot prevent out-of-band Toxiproxy modifications.",
+    "Matching toxic configuration alone cannot prove ownership against concurrent out-of-band modifications.",
+    "Ground-truth fault timestamps live in this manifest only, never fabricated in the reliability API."
+  ],
+  "baseline_known_opening_count": 11,
+  "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+  "opening_event_id": "anom-1e1ce3726d36ce8f2217ff8a071de26db454b7cfa4054d2dbc9f5b8a1805ad23",
+  "exit_code": 0,
+  "finished_at": "2026-12-24T17:41:19.834804Z",
+  "reliability_report_captured": true
+}

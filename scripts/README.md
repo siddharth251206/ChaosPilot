@@ -44,4 +44,75 @@ Developer-controlled Bash testing utilities for the local Docker Compose + Toxip
 
 ```bash
 ./scripts/test-scripts.sh
+python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 ```
+
+---
+
+## Reproducible Experiment Runner (`experiment_runner.py`, Phase 10.3.2)
+
+Standard-library-only Python 3.12+ CLI orchestrating a single controlled `latency_1000ms` dependency fault experiment by reusing `fault-status.sh`, `fault-inject.sh`, `fault-clear.sh`, `generate-traffic.sh`, and ChaosPilot's read-only HTTP APIs. It never starts containers, changes model budgets, enables recovery, or duplicates detection/incident logic.
+
+### Safe Dry-Run (Default) & Controlled Execution
+
+```bash
+# Dry-run: prints plan, performs zero mutations, creates no directories
+python3 scripts/experiment_runner.py --experiment-id exp-021-preview
+
+# Controlled live execution (requires explicit --execute flag)
+python3 scripts/experiment_runner.py --execute --experiment-id exp-021-latency-01
+```
+
+### Default Scenario Timing Configuration
+
+| Flag | Default | Purpose |
+|---|---:|---|
+| `--baseline-duration-s` | `70.0` | Healthy baseline duration before fault injection |
+| `--baseline-min-requests` | `20` | Minimum baseline requests required |
+| `--detection-timeout-s` | `90.0` | Bounded wait for new `(order-service, http_p95_latency)` opening |
+| `--clearance-timeout-s` | `120.0` | Bounded wait for `cleared_at` after fault removal |
+| `--poll-interval-s` | `5.0` | API polling cadence |
+| `--traffic-interval-s` | `0.5` | Inter-request sleep passed to `generate-traffic.sh` |
+| `--traffic-max-duration-s` | `600` | Finite upper bound on the owned traffic generator |
+
+All four URLs (`--api-url`, `--prometheus-url`, `--toxiproxy-url`, `--order-url`) are restricted to loopback hosts (`127.0.0.1`, `localhost`, `::1`). Only `latency_1000ms` (`payment-service`, `1000 ms`, `jitter=0`, `toxicity=1.0`) is allowlisted.
+
+### Evidence Artifacts (`$HOME/chaospilot-evidence/runner-runs/<experiment-id>/`)
+
+Refuses to overwrite existing directories (`mkdir(exist_ok=False)`). Writes `manifest.json` atomically after every phase transition so interrupted or failed runs stay recorded:
+
+- `manifest.json` — scenario config, git commit, UTC phase timestamps, preflight checks (only the 3 boolean safety flags, never secrets), cleanup status, failure classification, and limitations.
+- `summary.json` — strict per-trial metrics (`ttd_from_inject_end_ms`, `ttd_from_inject_begin_ms`, `first_observed_to_confirmation_ms`, `fault_duration_ms`, `fault_removal_to_clearance_ms`, `active_anomaly_duration_ms`, `baseline_anomaly_count`, nanosecond-precision `duration_ms`), `traffic` with explicit `provenance` (`"script_summary"` | `"derived_from_records"` | `"unavailable"`) and `completeness` (`elapsed_s`/`effective_rps` remain `null` when derived; coarse timestamp-span rate labeled separately), and `evidence_completeness` (separating run success from partial evidence), with `incident_resolution_claimed: false` and `is_statistical_average: false`.
+- `traffic.log`, `fault-inject.txt`, `fault-clear.txt`, `timeline.jsonl`
+- `proxy-initial.json`, `proxy-during-fault.json`, `proxy-final.json`
+- `reliability-at-detection.json`, `reliability-report.json`
+- `prometheus-exports.json`, `api.log` (time-bounded `docker logs --since ... --until ...`)
+
+### Exit Codes & Failure Classifications
+
+| Exit Code | Classification | Meaning |
+|---:|---|---|
+| `0` | `COMPLETED` | Baseline OK, expected anomaly detected, fault removed & verified, anomaly cleared |
+| `2` | `INVALID_ARGS` | Invalid CLI flag, non-local endpoint, or non-allowlisted scenario |
+| `10` | `LOCKED` | Another runner instance holds `$HOME/chaospilot-evidence/.experiment-runner.lock` |
+| `11` | `PREFLIGHT_FAILED` | API/Prometheus unready, Toxiproxy disabled/dirty, unsafe flags, active anomalies, or dir collision |
+| `12` | `BASELINE_FAILED` | Premature traffic exit, non-2xx baseline requests, insufficient traffic, or baseline anomaly |
+| `13` | `INJECTION_FAILED` / `INJECTION_AMBIGUOUS` | `fault-inject.sh` exited non-zero or timed out (outcome may be ambiguous) |
+| `14` | `DETECTION_TIMEOUT` | Expected anomaly did not open within `--detection-timeout-s` |
+| `15` | `UNEXPECTED_ANOMALY` | Wrong service/rule or multiple/duplicate anomaly episodes opened |
+| `16` | `CLEARANCE_TIMEOUT` | Managed fault removed & verified, but anomaly did not clear within deadline |
+| `17` | `CLEANUP_FAILED` | Targeted `DELETE` or final Toxiproxy verification failed (do **not** assume clean!) |
+| `18` | `INTERRUPTED` | Caught `SIGINT` or `SIGTERM`; best-effort targeted cleanup executed |
+| `19` | `INTERNAL_ERROR` | Unexpected exception; best-effort targeted cleanup executed |
+| `20` | `OPERATOR_INTERVENTION_REQUIRED` | Pre-cleanup inspection failed, proxy was disabled, or observed `chaospilot-latency` config mismatched expected trial spec — runner refused blind mutation |
+
+### Cleanup Procedure & Limitations
+
+- The runner **never** invokes broad `fault-clear.sh` (which deletes all `chaospilot-*` toxics) or `--enable-proxy`. It always inspects `fault-status.sh --json` first, validates `name=chaospilot-latency`, `type=latency`, `stream=downstream`, `latency=1000`, `jitter=0`, and `toxicity=1.0`, refuses mutation on mismatch/disabled/unreachable state, and otherwise issues one targeted `DELETE /proxies/payment-service/toxics/chaospilot-latency` while preserving all other toxics (including other `chaospilot-*` toxics).
+- Owned traffic runs in its own POSIX process group (`start_new_session=True`), so `SIGTERM`/`SIGKILL` terminates the parent script and child `curl`/`sleep` tree cleanly.
+- Manual recovery if a run exits `13` (`INJECTION_AMBIGUOUS`), `17` (`CLEANUP_FAILED`), `20` (`OPERATOR_INTERVENTION_REQUIRED`), or after `SIGKILL`:
+  ```bash
+  ./scripts/fault-status.sh
+  ./scripts/fault-clear.sh --proxy payment-service
+  ```
+- **Limitations:** Matching toxic configuration alone cannot prove ownership against concurrent out-of-band modifications. Best-effort cleanup cannot execute after `SIGKILL`, OOM kill, or host power loss. Local `flock` serializes runner instances only and cannot prevent out-of-band Toxiproxy modifications. Ground-truth fault timestamps live exclusively in `manifest.json`/`summary.json`, never fabricated in the reliability API.

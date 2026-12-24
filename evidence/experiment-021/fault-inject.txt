@@ -1,0 +1,10 @@
+cmd=/home/shset/projects/ChaosPilot/scripts/fault-inject.sh --url http://127.0.0.1:8474 --proxy payment-service latency --latency-ms 1000 --jitter-ms 0 --toxicity 1.0
+begin=2026-12-24T17:39:44.576721Z
+end=2026-12-24T17:39:44.626270Z
+rc=0
+timed_out=False
+---stdout---
+2026-12-24T17:39:44Z proxy=payment-service mode=latency toxic=chaospilot-latency action=created latency_ms=1000 jitter_ms=0 toxicity=1.0
+
+---stderr---
+

@@ -234,6 +234,26 @@ assert r.returncode == 0, r.stderr
 assert "total=2 http_2xx=0 http_402=0 http_4xx_other=0 http_5xx=0 transport_errors=2" in r.stdout, r.stdout
 print("OK: generate-traffic distinguishes transport errors")
 
+# 4h. generate-traffic emits summary footer cleanly on SIGTERM without fake transport errors
+import os, signal, time
+order_seq["n"] = 0
+p = subprocess.Popen(
+    [f"{root}/generate-traffic.sh", "--url", order_url, "--duration", "30", "--interval", "0.5"],
+    stdout=subprocess.PIPE,
+    stderr=subprocess.STDOUT,
+    text=True,
+    start_new_session=True,
+)
+deadline = time.monotonic() + 5.0
+while order_seq["n"] < 2 and time.monotonic() < deadline:
+    time.sleep(0.05)
+os.killpg(p.pid, signal.SIGTERM)
+out, _ = p.communicate(timeout=5.0)
+assert p.returncode == 0, f"expected rc=0 after SIGTERM summary, got {p.returncode}\n{out}"
+assert "--- Summary ---" in out and "total=" in out and "elapsed_s=" in out, out
+assert "transport_errors=0" in out, out
+print("OK: generate-traffic emits summary footer on SIGTERM cleanly")
+
 toxi_srv.shutdown()
 order_srv.shutdown()
 PY

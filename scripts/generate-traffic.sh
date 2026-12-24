@@ -113,9 +113,21 @@ min_ms=""
 max_ms=""
 run_tag="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 resp_file="$(mktemp)"
+stop_requested=0
+sleep_pid=""
+on_term() {
+  stop_requested=1
+  if [[ -n "$sleep_pid" ]]; then
+    kill "$sleep_pid" 2>/dev/null || true
+  fi
+}
+trap 'on_term' TERM INT
 trap 'rm -f "$resp_file"' EXIT
 
 while true; do
+  if (( stop_requested )); then
+    break
+  fi
   if [[ -n "$COUNT" ]] && (( total >= COUNT )); then
     break
   fi
@@ -143,6 +155,12 @@ while true; do
     -w "%{http_code} %{time_total}")"
   curl_rc=$?
   set -e
+
+  if (( stop_requested )) && [[ "$curl_rc" -ne 0 ]]; then
+    # Interrupted in-flight request by SIGTERM/SIGINT; do not record as a fake transport error.
+    total=$(( total - 1 ))
+    break
+  fi
 
   read -r http_code time_total <<< "${result:-000 0}"
   lat_ms="$(awk -v t="${time_total:-0}" 'BEGIN { printf "%.2f", t * 1000 }')"
@@ -177,15 +195,21 @@ while true; do
     printf "%s seq=%d req_id=%s status=%s outcome=%s latency_ms=%s\n" "$ts" "$total" "$req_id" "$http_code" "$outcome" "$lat_ms"
   fi
 
-  # Sleep only if another request may execute
+  # Sleep only if another request may execute (interruptible by SIGTERM/SIGINT)
   if [[ "$INTERVAL" != "0" && "$INTERVAL" != "0.0" ]]; then
+    if (( stop_requested )); then
+      break
+    fi
     if [[ -n "$COUNT" ]] && (( total >= COUNT )); then
       break
     fi
     if [[ -n "$deadline_s" ]] && (( $(date +%s) >= deadline_s )); then
       break
     fi
-    sleep "$INTERVAL"
+    sleep "$INTERVAL" &
+    sleep_pid=$!
+    wait "$sleep_pid" 2>/dev/null || true
+    sleep_pid=""
   fi
 done
 

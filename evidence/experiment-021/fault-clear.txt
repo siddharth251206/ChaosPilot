@@ -1,0 +1,11 @@
+begin=2026-12-24T17:40:14.678432Z
+end=2026-12-24T17:40:14.711061Z
+method=DELETE url=http://127.0.0.1:8474/proxies/payment-service/toxics/chaospilot-latency
+http_status=204
+verify_rc=0
+verified_clean=True
+remaining_target=False
+other_toxics_preserved=none
+other_managed_prefix_preserved=none
+ownership_note=matching configuration alone cannot prove ownership against concurrent out-of-band modifications
+body=
