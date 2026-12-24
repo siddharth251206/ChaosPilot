@@ -1,0 +1,75 @@
+{"time":"2026-12-24T16:57:10.891583392Z","level":"INFO","msg":"starting service","service":"chaospilot-api","version":"0.1.0-dev","listen_addr":":8080","log_level":"info","shutdown_timeout":"10s","prometheus_base_url":"http://prometheus:9090","prometheus_timeout":"3s","monitor_enabled":true,"incident_persistence_enabled":true,"investigator_enabled":true,"auto_dispatch_enabled":true,"recovery_enabled":false,"toxiproxy_actuator_enabled":false}
+{"time":"2026-12-24T16:57:10.910145267Z","level":"INFO","msg":"incident persistence connected","db_host":"postgres","db_port":"5432","db_name":"chaospilot","db_user":"chaospilot_app","db_max_conns":5}
+{"time":"2026-12-24T16:57:10.921847015Z","level":"INFO","msg":"durable investigation orchestration enabled","investigator_base_url":"http://chaospilot-investigator:8090","investigator_prepare_timeout":"15s","investigator_timeout":"1m45s","investigator_lease_duration":"2m0s","trigger_write_timeout":"2m15s","provider_name":"gemini","configured_model":"gemini-3.1-flash-lite","prompt_version":"rca-v1.0"}
+{"time":"2026-12-24T16:57:10.92819629Z","level":"INFO","msg":"monitoring loop started","interval":"5s","max_sample_age":"15s","persistence_enabled":true,"max_pending_batch":64}
+{"time":"2026-12-24T16:57:10.934044768Z","level":"INFO","msg":"automatic investigation dispatcher started","workers":1,"poll_interval":"1s","reconcile_interval":"15s","max_model_calls":6,"max_model_attempts":2,"service_cooldown":"5m0s"}
+{"time":"2026-12-24T16:57:10.938424396Z","level":"INFO","msg":"http server listening","addr":"[::]:8080"}
+{"time":"2026-12-24T16:57:10.945991066Z","level":"INFO","msg":"startup reconciliation completed","active_episodes_restored":0,"escalated_episodes":0,"recovered_from_unavailable":false}
+{"time":"2026-12-24T16:57:10.964219419Z","level":"INFO","msg":"telemetry snapshot status changed","status":"complete","queries_succeeded":10,"queries_failed":0}
+{"time":"2026-12-24T16:57:10.964322388Z","level":"INFO","msg":"service assessment changed","service":"order-service","previous":"","current":"healthy"}
+{"time":"2026-12-24T16:57:10.964331114Z","level":"INFO","msg":"service assessment changed","service":"payment-service","previous":"","current":"healthy"}
+{"time":"2026-12-24T16:57:16.009618199Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:57752"}
+{"time":"2026-12-24T16:57:20.923689602Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:55714"}
+{"time":"2026-12-24T16:57:26.000598606Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:55726"}
+{"time":"2026-12-24T16:57:31.104436926Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:58744"}
+{"time":"2026-12-24T16:57:36.176593701Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:60206"}
+{"time":"2026-12-24T16:57:40.809623762Z","level":"INFO","msg":"service assessment changed","service":"order-service","previous":"healthy","current":"abnormal"}
+{"time":"2026-12-24T16:57:41.2438414Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:60222"}
+{"time":"2026-12-24T16:57:46.307937041Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:41386"}
+{"time":"2026-12-24T16:57:50.67096694Z","level":"INFO","msg":"anomaly persisted","outcome":"attached","incident_id":"inc-1c47777e2157a96e820af25331f040dc","event_id":"anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15","service":"order-service","rule_id":"http_p95_latency","replayed":false}
+{"time":"2026-12-24T16:57:51.178926812Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:41396"}
+{"time":"2026-12-24T16:57:51.749902896Z","level":"INFO","msg":"http request","method":"GET","path":"/api/v1/incidents/inc-1c47777e2157a96e820af25331f040dc/evidence","status":200,"duration_ms":9,"remote_addr":"172.19.0.2:32820"}
+{"time":"2026-12-24T16:57:56.264603389Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:43380"}
+{"time":"2026-12-24T16:57:57.785466023Z","level":"INFO","msg":"dispatch job finalized","job_id":"job-c84f75a30293bb5df694d72aae75d09f","incident_id":"inc-1c47777e2157a96e820af25331f040dc","opening_event_id":"anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15","status":"DISPATCHED","reason":"completed","investigation_id":"inv-14dbf0e0708e97d333ca368c97fada31"}
+{"time":"2026-12-24T16:58:01.344194657Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:43390"}
+{"time":"2026-12-24T16:58:06.419462984Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:33436"}
+{"time":"2026-12-24T16:58:11.497171841Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:33444"}
+{"time":"2026-12-24T16:58:16.569156533Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:40060"}
+{"time":"2026-12-24T16:58:21.534784392Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:40066"}
+{"time":"2026-12-24T16:58:26.616943091Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:54766"}
+{"time":"2026-12-24T16:58:31.679495871Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:54772"}
+{"time":"2026-12-24T16:58:36.75700663Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:58764"}
+{"time":"2026-12-24T16:58:41.820131921Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:58780"}
+{"time":"2026-12-24T16:58:46.889844136Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:35698"}
+{"time":"2026-12-24T16:58:51.813270701Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:35710"}
+{"time":"2026-12-24T16:58:56.91200416Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:43362"}
+{"time":"2026-12-24T16:59:01.984486283Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:43378"}
+{"time":"2026-12-24T16:59:07.07714749Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37890"}
+{"time":"2026-12-24T16:59:12.160084475Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37900"}
+{"time":"2026-12-24T16:59:17.23025808Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:44346"}
+{"time":"2026-12-24T16:59:22.138715948Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:44356"}
+{"time":"2026-12-24T16:59:27.208700151Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:44904"}
+{"time":"2026-12-24T16:59:32.300295626Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:44908"}
+{"time":"2026-12-24T16:59:37.391000723Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:45190"}
+{"time":"2026-12-24T16:59:42.46885279Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:45192"}
+{"time":"2026-12-24T16:59:47.550533688Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:56326"}
+{"time":"2026-12-24T16:59:52.430406546Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:56336"}
+{"time":"2026-12-24T16:59:57.518304433Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:34166"}
+{"time":"2026-12-24T17:00:02.594564225Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:34172"}
+{"time":"2026-12-24T17:00:07.655547992Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37666"}
+{"time":"2026-12-24T17:00:12.735623795Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37674"}
+{"time":"2026-12-24T17:00:17.811056409Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:50464"}
+{"time":"2026-12-24T17:00:22.714716103Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:50476"}
+{"time":"2026-12-24T17:00:27.778297571Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:45804"}
+{"time":"2026-12-24T17:00:32.835396178Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:45806"}
+{"time":"2026-12-24T17:00:34.856793756Z","level":"INFO","msg":"service assessment changed","service":"order-service","previous":"abnormal","current":"healthy"}
+{"time":"2026-12-24T17:00:37.905828322Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:38518"}
+{"time":"2026-12-24T17:00:42.962693292Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:38520"}
+{"time":"2026-12-24T17:00:44.870914111Z","level":"INFO","msg":"anomaly persisted","outcome":"cleared","incident_id":"inc-1c47777e2157a96e820af25331f040dc","event_id":"anom-8d03cf6b6c7c781e22e85b24ebb4c0c117409ebac30c3f5989394a9d3e2404c5","service":"order-service","rule_id":"http_p95_latency","replayed":false}
+{"time":"2026-12-24T17:00:48.053989318Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:48890"}
+{"time":"2026-12-24T17:00:52.936230378Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:48906"}
+{"time":"2026-12-24T17:00:57.996990892Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:58088"}
+{"time":"2026-12-24T17:01:03.077033748Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:58090"}
+{"time":"2026-12-24T17:01:08.164234691Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:52602"}
+{"time":"2026-12-24T17:01:13.239823003Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:52604"}
+{"time":"2026-12-24T17:01:18.335862448Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:49194"}
+{"time":"2026-12-24T17:01:23.239892808Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:49204"}
+{"time":"2026-12-24T17:01:28.316978993Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:45650"}
+{"time":"2026-12-24T17:01:33.3798745Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:45660"}
+{"time":"2026-12-24T17:01:38.457075032Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:34480"}
+{"time":"2026-12-24T17:01:43.51939133Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:34494"}
+{"time":"2026-12-24T17:01:47.072420786Z","level":"INFO","msg":"http request","method":"GET","path":"/api/v1/incidents/inc-1c47777e2157a96e820af25331f040dc/investigations/inv-14dbf0e0708e97d333ca368c97fada31","status":200,"duration_ms":6,"remote_addr":"172.19.0.1:55590"}
+{"time":"2026-12-24T17:01:48.58087765Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37120"}
+{"time":"2026-12-24T17:01:53.454913549Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:37128"}
+{"time":"2026-12-24T17:01:58.528380156Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:52468"}
+{"time":"2026-12-24T17:02:03.609496929Z","level":"INFO","msg":"http request","method":"GET","path":"/readyz","status":200,"duration_ms":0,"remote_addr":"127.0.0.1:52470"}

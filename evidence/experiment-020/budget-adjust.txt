@@ -1,0 +1,8 @@
+BEGIN
+DO
+COMMIT
+ budget_key | max_model_calls | reserved_calls | consumed_calls |          updated_at           
+------------+-----------------+----------------+----------------+-------------------------------
+ global     |               6 |              0 |              4 | 2026-12-24 16:55:53.181619+00
+(1 row)
+

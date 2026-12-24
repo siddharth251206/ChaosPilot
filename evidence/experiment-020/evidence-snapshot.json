@@ -1,0 +1,2102 @@
+{
+  "schema_version": "1.0",
+  "snapshot_id": "evid-4085e1428523c31e3fed2e4e23695954d764d45a37b9fe0ffb7988f3135cf090",
+  "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+  "opening_event_id": "anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15",
+  "collected_at": "2026-12-24T17:05:34.858112317Z",
+  "coverage_status": "complete",
+  "coverage_note": "All predefined diagnostic queries executed without error. Check individual item statuses and missing_evidence for absent or non-finite series.",
+  "window": {
+    "start": "2026-12-24T16:55:50.626037989Z",
+    "end": "2026-12-24T16:57:50.626037989Z",
+    "step_seconds": 5,
+    "duration_seconds": 120,
+    "rate_window_seconds": 60,
+    "anchor_source": "opening_event_confirmed_at"
+  },
+  "incident_context": {
+    "historical_opening_event": {
+      "event_id": "anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15",
+      "service": "order-service",
+      "rule_id": "http_p95_latency",
+      "first_observed_at": "2026-12-24T16:57:40.805282256Z",
+      "confirmed_at": "2026-12-24T16:57:50.626037989Z",
+      "observed": 1.3642857142857143,
+      "threshold": 0.5,
+      "unit": "seconds",
+      "consecutive_count": 3,
+      "reason": "latency_threshold_exceeded",
+      "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 1.364286 seconds exceeds threshold 0.500000 seconds"
+    },
+    "current_metadata": {
+      "is_historical_snapshot": false,
+      "current_status": "OPEN",
+      "current_version": 4,
+      "current_updated_at": "2026-12-24T17:00:44.848828Z",
+      "note": "Live current incident metadata from storage; may reflect transitions occurring after window.end."
+    }
+  },
+  "configured_topology": {
+    "source": "static_configuration",
+    "services": [
+      "order-service",
+      "payment-service"
+    ],
+    "edges": [
+      {
+        "from_service": "order-service",
+        "to_service": "payment-service",
+        "dependency": "payment-service",
+        "operation": "create_payment",
+        "protocol": "http_json",
+        "relation_type": "configured_dependency"
+      }
+    ]
+  },
+  "events": {
+    "cutoff_at": "2026-12-24T16:57:50.626037989Z",
+    "inclusion_rule": "items: window.start <= event_time <= window.end; prior_background_events: event_time < window.start; later events excluded",
+    "truncated": false,
+    "prior_background_events": [
+      {
+        "event_id": "anom-f1509c183e03177eaa8b6fb8c6cc5a91f0a576a63be9aef98b4e5c97c65e3b9e",
+        "event_type": "anomaly_opened",
+        "source_anomaly_event_id": "anom-f1509c183e03177eaa8b6fb8c6cc5a91f0a576a63be9aef98b4e5c97c65e3b9e",
+        "recorded_at": "2026-12-23T18:11:36.907674Z",
+        "payload": {
+          "confirmed_at": "2026-12-23T18:11:36.907674329Z",
+          "consecutive_count": 3,
+          "event_id": "anom-f1509c183e03177eaa8b6fb8c6cc5a91f0a576a63be9aef98b4e5c97c65e3b9e",
+          "first_observed_at": "2026-12-23T18:11:26.90731414Z",
+          "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 1.339583 seconds exceeds threshold 0.500000 seconds",
+          "observed": 1.3395833333333331,
+          "reason": "latency_threshold_exceeded",
+          "rule_id": "http_p95_latency",
+          "schema_version": "1.0",
+          "service": "order-service",
+          "threshold": 0.5,
+          "type": "anomaly_opened",
+          "unit": "seconds"
+        }
+      },
+      {
+        "event_id": "anom-cf4c5a3ce69c2c344723499eb032b633c98f122d4e6f424778e49de7c47ea5e6",
+        "event_type": "anomaly_cleared",
+        "source_anomaly_event_id": "anom-cf4c5a3ce69c2c344723499eb032b633c98f122d4e6f424778e49de7c47ea5e6",
+        "recorded_at": "2026-12-24T16:53:34.924882Z",
+        "payload": {
+          "confirmed_at": "2026-12-24T16:53:34.924882326Z",
+          "consecutive_count": 3,
+          "event_id": "anom-cf4c5a3ce69c2c344723499eb032b633c98f122d4e6f424778e49de7c47ea5e6",
+          "first_observed_at": "2026-12-24T16:53:24.926112716Z",
+          "message": "anomaly cleared after 3 consecutive recovery observations",
+          "observed": 0.0023961568849984252,
+          "reason": "ok",
+          "rule_id": "http_p95_latency",
+          "schema_version": "1.0",
+          "service": "order-service",
+          "threshold": 0.3,
+          "type": "anomaly_cleared",
+          "unit": "seconds"
+        }
+      }
+    ],
+    "items": [
+      {
+        "event_id": "anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15",
+        "event_type": "anomaly_opened",
+        "source_anomaly_event_id": "anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15",
+        "recorded_at": "2026-12-24T16:57:50.626037Z",
+        "payload": {
+          "confirmed_at": "2026-12-24T16:57:50.626037989Z",
+          "consecutive_count": 3,
+          "event_id": "anom-cefd44f7040c0bc9f2720112fa623246c47a44fc1501859f608ac31cd6c8ca15",
+          "first_observed_at": "2026-12-24T16:57:40.805282256Z",
+          "message": "anomaly opened after 3 consecutive breaches: HTTP p95 latency 1.364286 seconds exceeds threshold 0.500000 seconds",
+          "observed": 1.3642857142857143,
+          "reason": "latency_threshold_exceeded",
+          "rule_id": "http_p95_latency",
+          "schema_version": "1.0",
+          "service": "order-service",
+          "threshold": 0.5,
+          "type": "anomaly_opened",
+          "unit": "seconds"
+        }
+      }
+    ]
+  },
+  "metric_evidence": [
+    {
+      "citation_id": "cit-6907578f16a78c081c5d4219ec7f5bba88a60e2e7db1e42bffecee604589b1ff",
+      "query_id": "availability",
+      "promql": "up{job=~\"order-service|payment-service\"}",
+      "category": "availability",
+      "service": "order-service",
+      "labels": {
+        "__name__": "up",
+        "instance": "order-service:8081",
+        "job": "order-service"
+      },
+      "unit": "bool_0_1",
+      "status": "valid",
+      "provenance": "observed_fact",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 1,
+        "max": 1,
+        "mean": 1,
+        "first_value": 1,
+        "last_value": 1,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-a33d906b4b0521f0e71261852087469f5d111760dbe5657ea82bceb0c530b0d5",
+      "query_id": "availability",
+      "promql": "up{job=~\"order-service|payment-service\"}",
+      "category": "availability",
+      "service": "payment-service",
+      "labels": {
+        "__name__": "up",
+        "instance": "payment-service:8082",
+        "job": "payment-service"
+      },
+      "unit": "bool_0_1",
+      "status": "valid",
+      "provenance": "observed_fact",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 1,
+        "max": 1,
+        "mean": 1,
+        "first_value": 1,
+        "last_value": 1,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1,
+          "raw_value": "1",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-e62f4d7ed67e2bd34390d79502526b9e91b616d56a834123c4bf76c8e3c5541f",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "canceled",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "canceled"
+      },
+      "unit": "ops_per_second",
+      "status": "missing",
+      "provenance": "derived_metric_summary",
+      "samples": []
+    },
+    {
+      "citation_id": "cit-15659e59fe425f40b7d75dd1a8e64fc79002bfcd9ce715fbe57aa815db477cb2",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "declined",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "declined"
+      },
+      "unit": "ops_per_second",
+      "status": "missing",
+      "provenance": "derived_metric_summary",
+      "samples": []
+    },
+    {
+      "citation_id": "cit-623bd3f3a0921969e3d17ee6233523f5868e670448abd6ff87b4394964a1412d",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "invalid_response",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "invalid_response"
+      },
+      "unit": "ops_per_second",
+      "status": "missing",
+      "provenance": "derived_metric_summary",
+      "samples": []
+    },
+    {
+      "citation_id": "cit-30d1c5573b6f04dc2a749ac98a292de4e09e0f5789c6d41286710a857d2a75c6",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "success",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "success"
+      },
+      "unit": "ops_per_second",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 1.3858497447118892,
+        "max": 1.8843761434321262,
+        "mean": 1.823563188637796,
+        "first_value": 1.8769931662870158,
+        "last_value": 1.3858497447118892,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 1.8769931662870158,
+          "raw_value": "1.8769931662870158",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 1.8829293261672335,
+          "raw_value": "1.8829293261672335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 1.864614372155092,
+          "raw_value": "1.864614372155092",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 1.8829293261672333,
+          "raw_value": "1.8829293261672333",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 1.8829293261672333,
+          "raw_value": "1.8829293261672333",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 1.864648458922891,
+          "raw_value": "1.864648458922891",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 1.8786021740716423,
+          "raw_value": "1.8786021740716423",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 1.8658422814495033,
+          "raw_value": "1.8658422814495033",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 1.8841003877954194,
+          "raw_value": "1.8841003877954194",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 1.8840659240154385,
+          "raw_value": "1.8840659240154385",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 1.8658081510207067,
+          "raw_value": "1.8658081510207067",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 1.8841003877954194,
+          "raw_value": "1.8841003877954194",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 1.8781568534490616,
+          "raw_value": "1.8781568534490616",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 1.8843761434321262,
+          "raw_value": "1.8843761434321262",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 1.8788763225100327,
+          "raw_value": "1.8788763225100327",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 1.8660129523251985,
+          "raw_value": "1.8660129523251985",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 1.8294914013904133,
+          "raw_value": "1.8294914013904133",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 1.719658995280085,
+          "raw_value": "1.719658995280085",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1.5915992828656105,
+          "raw_value": "1.5915992828656105",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1.5001280597124145,
+          "raw_value": "1.5001280597124145",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1.3858497447118892,
+          "raw_value": "1.3858497447118892",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-1a3dbebb78b8f6c36fc7c075e90b86d15c9123502941ae04380ff7f3094b3123",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "timeout",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "timeout"
+      },
+      "unit": "ops_per_second",
+      "status": "missing",
+      "provenance": "derived_metric_summary",
+      "samples": []
+    },
+    {
+      "citation_id": "cit-0c6b1dc0a079a1a77b3cfebb685f9ac608017cbc8e04b6bbf8b9a3078f07647d",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "transport_error",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "transport_error"
+      },
+      "unit": "ops_per_second",
+      "status": "missing",
+      "provenance": "derived_metric_summary",
+      "samples": []
+    },
+    {
+      "citation_id": "cit-db7f082768fd18b5eaae9086ce5f2c1f2f8c675bd6f0ab020bab98af808637f5",
+      "query_id": "dependency_outcome_rates",
+      "promql": "sum by (job, dependency, operation, outcome) (rate(dependency_requests_total{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s]))",
+      "category": "dependency_outcome_rate",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "outcome": "upstream_error",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment",
+        "outcome": "upstream_error"
+      },
+      "unit": "ops_per_second",
+      "status": "missing",
+      "provenance": "derived_metric_summary",
+      "samples": []
+    },
+    {
+      "citation_id": "cit-af0bb4c74cf20f9865e20d5c0e9894d472793c47b9540373efba287db3ccf47e",
+      "query_id": "dependency_p95_latency",
+      "promql": "histogram_quantile(0.95, sum by (job, dependency, operation, le) (rate(dependency_request_duration_seconds_bucket{job=\"order-service\",dependency=\"payment-service\",operation=\"create_payment\"}[60s])))",
+      "category": "dependency_latency_p95",
+      "service": "order-service",
+      "dependency": "payment-service",
+      "operation": "create_payment",
+      "labels": {
+        "dependency": "payment-service",
+        "job": "order-service",
+        "operation": "create_payment"
+      },
+      "unit": "seconds",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 0.0023788461538461537,
+        "max": 1.3642857142857143,
+        "mean": 0.15717134884103648,
+        "first_value": 0.0023788461538461537,
+        "last_value": 1.3642857142857143,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 0.0023788461538461537,
+          "raw_value": "0.0023788461538461537",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 0.0024267045454545453,
+          "raw_value": "0.0024267045454545453",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 0.0024676470588235293,
+          "raw_value": "0.0024676470588235293",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 0.0024957547169811322,
+          "raw_value": "0.0024957547169811322",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 0.0024661764705882355,
+          "raw_value": "0.0024661764705882355",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 0.002496808510638298,
+          "raw_value": "0.002496808510638298",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 0.0024953125,
+          "raw_value": "0.0024953125",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 0.002875000000000001,
+          "raw_value": "0.002875000000000001",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 0.002854166666666662,
+          "raw_value": "0.002854166666666662",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 0.002854166666666662,
+          "raw_value": "0.002854166666666662",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 0.0028749999999999973,
+          "raw_value": "0.0028749999999999973",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 0.002854166666666662,
+          "raw_value": "0.002854166666666662",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 0.002854166666666664,
+          "raw_value": "0.002854166666666664",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 0.0024945121951219515,
+          "raw_value": "0.0024945121951219515",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 0.002854166666666667,
+          "raw_value": "0.002854166666666667",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 0.002854166666666667,
+          "raw_value": "0.002854166666666667",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 0.002854166666666667,
+          "raw_value": "0.002854166666666667",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 0.002854166666666667,
+          "raw_value": "0.002854166666666667",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 0.0028541666666666624,
+          "raw_value": "0.0028541666666666624",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 0.002874999999999994,
+          "raw_value": "0.002874999999999994",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 0.00333333333333333,
+          "raw_value": "0.00333333333333333",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 0.004708333333333328,
+          "raw_value": "0.004708333333333328",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1.189285714285714,
+          "raw_value": "1.189285714285714",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1.3136363636363635,
+          "raw_value": "1.3136363636363635",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1.3642857142857143,
+          "raw_value": "1.3642857142857143",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-32d10895ebea1d1796ecee8a161751954a710d179de335a729d9fb5c4c659d0f",
+      "query_id": "error_ratio_5xx",
+      "promql": "(sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\",code=~\"5..\"}[60s])) or (0 * (sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\"}[60s])) > 0))) / (sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\"}[60s])) > 0)",
+      "category": "error_ratio",
+      "service": "order-service",
+      "labels": {
+        "job": "order-service"
+      },
+      "unit": "ratio_0_1",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 0,
+        "max": 0,
+        "mean": 0,
+        "first_value": 0,
+        "last_value": 0,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-19a4646cfb481f83b1913e3d259fdc77b546ae5b01d719b9b5bbc7f2a7164149",
+      "query_id": "error_ratio_5xx",
+      "promql": "(sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\",code=~\"5..\"}[60s])) or (0 * (sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\"}[60s])) > 0))) / (sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\"}[60s])) > 0)",
+      "category": "error_ratio",
+      "service": "payment-service",
+      "labels": {
+        "job": "payment-service"
+      },
+      "unit": "ratio_0_1",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 0,
+        "max": 0,
+        "mean": 0,
+        "first_value": 0,
+        "last_value": 0,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 0,
+          "raw_value": "0",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-b7aec029f0df2141e3e663d5160179bca8388d556203eb6abd06b2a08c8c019e",
+      "query_id": "http_p95_latency",
+      "promql": "histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{job=~\"order-service|payment-service\"}[60s])))",
+      "category": "latency_p95",
+      "service": "order-service",
+      "labels": {
+        "job": "order-service"
+      },
+      "unit": "seconds",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 0.0024674528301886793,
+        "max": 1.3642857142857143,
+        "mean": 0.15741255387722572,
+        "first_value": 0.0024674528301886793,
+        "last_value": 1.3642857142857143,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 0.0024674528301886793,
+          "raw_value": "0.0024674528301886793",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 0.0024960526315789475,
+          "raw_value": "0.0024960526315789475",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 0.002874999999999993,
+          "raw_value": "0.002874999999999993",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 0.003160714285714283,
+          "raw_value": "0.003160714285714283",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 0.0028541666666666654,
+          "raw_value": "0.0028541666666666654",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 0.0028749999999999973,
+          "raw_value": "0.0028749999999999973",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 0.0028541666666666667,
+          "raw_value": "0.0028541666666666667",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 0.003291666666666665,
+          "raw_value": "0.003291666666666665",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 0.0032708333333333305,
+          "raw_value": "0.0032708333333333305",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 0.0032708333333333305,
+          "raw_value": "0.0032708333333333305",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 0.003291666666666665,
+          "raw_value": "0.003291666666666665",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 0.0032708333333333305,
+          "raw_value": "0.0032708333333333305",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 0.0032708333333333335,
+          "raw_value": "0.0032708333333333335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 0.0024961206896551725,
+          "raw_value": "0.0024961206896551725",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 0.0029250000000000005,
+          "raw_value": "0.0029250000000000005",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 0.0029250000000000005,
+          "raw_value": "0.0029250000000000005",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 0.0029250000000000005,
+          "raw_value": "0.0029250000000000005",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 0.0029250000000000005,
+          "raw_value": "0.0029250000000000005",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 0.003160714285714284,
+          "raw_value": "0.003160714285714284",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 0.003178571428571422,
+          "raw_value": "0.003178571428571422",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 0.003571428571428569,
+          "raw_value": "0.003571428571428569",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 0.0047499999999999955,
+          "raw_value": "0.0047499999999999955",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1.189285714285714,
+          "raw_value": "1.189285714285714",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1.3136363636363635,
+          "raw_value": "1.3136363636363635",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1.3642857142857143,
+          "raw_value": "1.3642857142857143",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-8c558b32181f10c19ffe1f51d0b8d3e1b9e658f2a1f182a6c8aec9e5cd765c9d",
+      "query_id": "http_p95_latency",
+      "promql": "histogram_quantile(0.95, sum by (job, le) (rate(http_request_duration_seconds_bucket{job=~\"order-service|payment-service\"}[60s])))",
+      "category": "latency_p95",
+      "service": "payment-service",
+      "labels": {
+        "job": "payment-service"
+      },
+      "unit": "seconds",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 0.0009499999999999999,
+        "max": 0.0009500000000000001,
+        "mean": 0.0009499999999999998,
+        "first_value": 0.00095,
+        "last_value": 0.00095,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 0.0009499999999999999,
+          "raw_value": "0.0009499999999999999",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 0.0009500000000000001,
+          "raw_value": "0.0009500000000000001",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 0.00095,
+          "raw_value": "0.00095",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-157bc75bb9d84ea1679e4b9bdb12adf5f29e3fad837bc1d9e29c94d10bbe300a",
+      "query_id": "request_rate",
+      "promql": "sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\"}[60s]))",
+      "category": "request_rate",
+      "service": "order-service",
+      "labels": {
+        "job": "order-service"
+      },
+      "unit": "requests_per_second",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 1.3858497447118892,
+        "max": 1.8843761434321262,
+        "mean": 1.823563188637796,
+        "first_value": 1.8769931662870158,
+        "last_value": 1.3858497447118892,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 1.8769931662870158,
+          "raw_value": "1.8769931662870158",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 1.8829293261672335,
+          "raw_value": "1.8829293261672335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 1.864614372155092,
+          "raw_value": "1.864614372155092",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 1.8829293261672333,
+          "raw_value": "1.8829293261672333",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 1.8829293261672333,
+          "raw_value": "1.8829293261672333",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 1.864648458922891,
+          "raw_value": "1.864648458922891",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 1.8786021740716423,
+          "raw_value": "1.8786021740716423",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 1.8658422814495033,
+          "raw_value": "1.8658422814495033",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 1.8841003877954194,
+          "raw_value": "1.8841003877954194",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 1.8840659240154385,
+          "raw_value": "1.8840659240154385",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 1.8658081510207067,
+          "raw_value": "1.8658081510207067",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 1.8841003877954194,
+          "raw_value": "1.8841003877954194",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 1.8781568534490616,
+          "raw_value": "1.8781568534490616",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 1.8843761434321262,
+          "raw_value": "1.8843761434321262",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 1.8788763225100327,
+          "raw_value": "1.8788763225100327",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 1.8660129523251985,
+          "raw_value": "1.8660129523251985",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 1.8294914013904133,
+          "raw_value": "1.8294914013904133",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 1.719658995280085,
+          "raw_value": "1.719658995280085",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1.5915992828656105,
+          "raw_value": "1.5915992828656105",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1.5001280597124145,
+          "raw_value": "1.5001280597124145",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1.3858497447118892,
+          "raw_value": "1.3858497447118892",
+          "quality": "valid"
+        }
+      ]
+    },
+    {
+      "citation_id": "cit-3cd7f826e8a7ca89c5a500eb08467f934cd0febc2fa72ab1e2e051134ba5c7a5",
+      "query_id": "request_rate",
+      "promql": "sum by (job) (rate(http_requests_total{job=~\"order-service|payment-service\"}[60s]))",
+      "category": "request_rate",
+      "service": "payment-service",
+      "labels": {
+        "job": "payment-service"
+      },
+      "unit": "requests_per_second",
+      "status": "valid",
+      "provenance": "derived_metric_summary",
+      "summary": {
+        "sample_count": 25,
+        "valid_count": 25,
+        "non_finite_count": 0,
+        "invalid_domain_count": 0,
+        "min": 1.367589941831841,
+        "max": 1.8843416695633086,
+        "mean": 1.820644398385164,
+        "first_value": 1.8770615785541158,
+        "last_value": 1.367589941831841,
+        "first_timestamp": "2026-12-24T16:55:50.625999928Z",
+        "last_timestamp": "2026-12-24T16:57:50.625999928Z"
+      },
+      "samples": [
+        {
+          "timestamp": "2026-12-24T16:55:50.625999928Z",
+          "value": 1.8770615785541158,
+          "raw_value": "1.8770615785541158",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:55:55.625999928Z",
+          "value": 1.8829293261672335,
+          "raw_value": "1.8829293261672335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:00.625999928Z",
+          "value": 1.8829637483775434,
+          "raw_value": "1.8829637483775434",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:05.625999928Z",
+          "value": 1.8829293261672335,
+          "raw_value": "1.8829293261672335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:10.625999928Z",
+          "value": 1.8829293261672335,
+          "raw_value": "1.8829293261672335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:15.625999928Z",
+          "value": 1.8829293261672335,
+          "raw_value": "1.8829293261672335",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:20.625999928Z",
+          "value": 1.8786364382512266,
+          "raw_value": "1.8786364382512266",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:25.625999928Z",
+          "value": 1.8658081510207067,
+          "raw_value": "1.8658081510207067",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:30.625999928Z",
+          "value": 1.8841348528362631,
+          "raw_value": "1.8841348528362631",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:35.625999928Z",
+          "value": 1.8840659240154383,
+          "raw_value": "1.8840659240154383",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:40.625999928Z",
+          "value": 1.8658422814495033,
+          "raw_value": "1.8658422814495033",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:45.625999928Z",
+          "value": 1.8841003877954194,
+          "raw_value": "1.8841003877954194",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:50.625999928Z",
+          "value": 1.8781911013858497,
+          "raw_value": "1.8781911013858497",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:56:55.625999928Z",
+          "value": 1.86604709024716,
+          "raw_value": "1.86604709024716",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:00.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:05.625999928Z",
+          "value": 1.8843071969558378,
+          "raw_value": "1.8843071969558378",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:10.625999928Z",
+          "value": 1.86604709024716,
+          "raw_value": "1.86604709024716",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:15.625999928Z",
+          "value": 1.8843416695633086,
+          "raw_value": "1.8843416695633086",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:20.625999928Z",
+          "value": 1.8789105966909287,
+          "raw_value": "1.8789105966909287",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:25.625999928Z",
+          "value": 1.8843071969558378,
+          "raw_value": "1.8843071969558378",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:30.625999928Z",
+          "value": 1.811163352298714,
+          "raw_value": "1.811163352298714",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:35.625999928Z",
+          "value": 1.7013647506494458,
+          "raw_value": "1.7013647506494458",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:40.625999928Z",
+          "value": 1.573333821188782,
+          "raw_value": "1.573333821188782",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:45.625999928Z",
+          "value": 1.4818338150817754,
+          "raw_value": "1.4818338150817754",
+          "quality": "valid"
+        },
+        {
+          "timestamp": "2026-12-24T16:57:50.625999928Z",
+          "value": 1.367589941831841,
+          "raw_value": "1.367589941831841",
+          "quality": "valid"
+        }
+      ]
+    }
+  ],
+  "missing_evidence": [
+    {
+      "category": "dependency_outcome_rate",
+      "target": "order-service/canceled",
+      "status": "missing",
+      "detail": "no Prometheus series present in window (absent counter series is NOT proven zero)"
+    },
+    {
+      "category": "dependency_outcome_rate",
+      "target": "order-service/declined",
+      "status": "missing",
+      "detail": "no Prometheus series present in window (absent counter series is NOT proven zero)"
+    },
+    {
+      "category": "dependency_outcome_rate",
+      "target": "order-service/invalid_response",
+      "status": "missing",
+      "detail": "no Prometheus series present in window (absent counter series is NOT proven zero)"
+    },
+    {
+      "category": "dependency_outcome_rate",
+      "target": "order-service/timeout",
+      "status": "missing",
+      "detail": "no Prometheus series present in window (absent counter series is NOT proven zero)"
+    },
+    {
+      "category": "dependency_outcome_rate",
+      "target": "order-service/transport_error",
+      "status": "missing",
+      "detail": "no Prometheus series present in window (absent counter series is NOT proven zero)"
+    },
+    {
+      "category": "dependency_outcome_rate",
+      "target": "order-service/upstream_error",
+      "status": "missing",
+      "detail": "no Prometheus series present in window (absent counter series is NOT proven zero)"
+    },
+    {
+      "category": "raw_logs",
+      "target": "workload_logs",
+      "status": "deferred",
+      "detail": "no safe read-only workload log retrieval mechanism configured; privileged Docker socket access intentionally excluded"
+    }
+  ],
+  "limits": {
+    "max_concurrency": 3,
+    "max_samples_per_series": 121,
+    "max_series_per_query": 32,
+    "query_timeout_seconds": 3,
+    "collection_timeout_seconds": 10,
+    "max_window_seconds": 600
+  },
+  "disclaimers": [
+    "Missing, empty, or non-finite evidence is NOT zero, healthy, or proof of any root cause.",
+    "incident_context.current_metadata reflects current storage state and is NOT a historical snapshot at window.end.",
+    "configured_topology reflects static service architecture, not confirmed causal fault paths.",
+    "No Toxiproxy configuration, fault-injection commands, or experiment ground-truth labels are exposed."
+  ]
+}

@@ -1,0 +1,2 @@
+2026-12-24T16:59:41Z proxy=payment-service toxic=chaospilot-latency action=removed
+2026-12-24T16:59:41Z proxy=payment-service verified enabled=true remaining_managed_toxics=none
