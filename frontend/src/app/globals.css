@@ -1,0 +1,120 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: #0a0e14;
+  color: #e6edf7;
+  font-feature-settings: "tnum" on, "lnum" on;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-dash {
+  stroke-dasharray: 6 6;
+  animation: cp-flow 1.4s linear infinite;
+}
+
+.flow-dash-slow {
+  stroke-dasharray: 5 7;
+  animation: cp-flow 2.8s linear infinite;
+}
+
+.flow-dash-fault {
+  stroke-dasharray: 4 4;
+  animation: cp-flow 0.7s linear infinite;
+}
+
+@keyframes cp-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-dash,
+  .flow-dash-slow,
+  .flow-dash-fault {
+    animation: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0e14;
+}
+::-webkit-scrollbar-thumb {
+  background: #222c3c;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
+
+@layer base {
+  main { overflow-wrap: anywhere; }
+  main h1 { font-size: clamp(1.55rem, 3vw, 2rem); font-weight: 650; letter-spacing: -.035em; }
+  main header h1.text-lg { font-size: clamp(1.55rem, 3vw, 2rem); line-height: 1.2; margin-bottom: .55rem; }
+  :focus-visible { outline: 3px solid #ffcb72; outline-offset: 3px; }
+  button, select, summary { min-height: 40px; cursor: pointer; }
+  button:disabled { cursor: default; }
+  select, input, pre { max-width: 100%; }
+  summary { padding-block: .6rem; color: #94d9ff; }
+  svg[role=button]:focus-visible rect { stroke: #ffcb72; stroke-width: 3; }
+}
+
+@layer components {
+  .skip { position: fixed; top: -6rem; left: 12px; z-index: 5; padding: 12px; background: #151d29; }
+  .skip:focus { top: 12px; }
+  .rail { background: #0f151f; border: solid #273342; border-width: 0 1px 1px 0; padding: 24px 16px; }
+  .rail > div { padding-inline: 10px; }
+  .rail nav a { @apply flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-muted hover:bg-elevated hover:text-white; }
+  .rail nav a[aria-current] { color: #ffe0a1; background: #30291f; }
+  .mode, .kicker { @apply font-mono text-xs font-medium uppercase tracking-widest text-muted; }
+  .mode { display: inline-block; margin-top: 12px; letter-spacing: .05em; }
+  .primary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-amber-200; }
+  .home { max-width: 1200px; margin: 8px auto; }
+  .home h2 { font-size: 1.2rem; font-weight: 600; letter-spacing: -.025em; margin-bottom: 14px; }
+  .feature { display: grid; align-items: center; gap: 18px; margin: 24px 0 36px; padding: clamp(22px, 3vw, 52px); border-radius: 18px; border: 1px solid #34475c;
+    background: linear-gradient(100deg,#111d2d 35%,transparent),radial-gradient(#30445d .9px,transparent 1px) 0 0/16px 16px,#122134; }
+  .feature h2 { font-size: clamp(2rem, 3.4vw, 3.5rem); line-height: 1.06; letter-spacing: -.045em; margin: 20px 0 14px; text-wrap: balance; }
+  .feature p { color: #c1cfe0; line-height: 1.6; max-width: 45ch; margin-bottom: 26px; }
+  .feature svg[role=img] { width: 100%; max-width: 500px; margin: auto; }
+  .path { @apply flex items-center gap-4 border-t border-border py-4 font-medium hover:text-amber-200; }
+  .path small { @apply mt-1 block text-sm font-normal text-muted; }
+  .path svg:last-child { margin-left: auto; color: #adbbcd; }
+  .path svg { flex-shrink: 0; }
+  @media(min-width:1100px) { .feature { grid-template-columns: 1.05fr 1fr; } }
+  @media(max-width:767px) {
+    .rail { padding: 10px; }
+    .mode { margin: 0; font-size: 11px; }
+    .rail button { width: 36px; }
+    .rail button svg { margin-left: auto; }
+    .feature { margin: 16px 0 24px; }
+    .feature p { font-size: 15px; }
+  }
+}
+
+main .text-xs { font-size: .875rem; line-height: 1.5; }
+main [class~="text-[10px]"], main [class~="text-[11px]"] { font-size: .75rem; line-height: 1.5; }
+main .rounded-md { border-radius: 12px; }
+main .grid > * { min-width: 0; }
+main table { overflow-wrap: normal; }
+main table td { vertical-align: top; }
+main header p { max-width: 80ch; }
+@media(prefers-reduced-motion:reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

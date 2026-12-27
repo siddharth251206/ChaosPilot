@@ -885,3 +885,52 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Multi-rule detection keeps the fault active until **all** expected rules open or `detection_timeout_s` expires, records per-episode correlation & `opening_stagger_ms`, preserves partial/unexpected/duplicate outcomes, and tracks clearance independently per episode. Archived `v1.0` summaries (`evidence/experiment-021/`, `evidence/experiment-022/`) are never rewritten.
   * Safe `disconnect` cleanup inspects the proxy before re-enabling, requires unchanged `name`/`listen`/`upstream` identity **and zero toxics of any kind** (matching the clean preflight snapshot). If **any** unexpected toxic (managed or unrelated) has appeared, it is preserved untouched and restoration is refused with exit `20` (`OPERATOR_INTERVENTION_REQUIRED`). Explicitly documents that Toxiproxy lacks atomic compare-and-swap (CAS) semantics.
   * Phase-segmented traffic evaluation (`baseline`, `fault`, `post_fault`, `ambiguous_boundary`) models each record's execution interval `[ts_floor, ts_floor+999.999999ms+latency_ms]` (matching `generate-traffic.sh`'s whole-second request-initiation timestamp semantics) so requests crossing injection/removal boundaries are classified as `ambiguous_boundary` rather than misassigned; expected fault-period `504`/`502` responses are not misclassified as infrastructure failures while baseline traffic must remain healthy.
+
+---
+
+## ADR-040: Read-Only Next.js Operational Dashboard With Server-Side Loopback Boundary (Phase 11)
+
+* **Status:** Accepted (Patched `15.5.31` / `19.1.10` & Security-Hardened; Live-SSR-Verified; Uncommitted for Visual Review)
+* **Date:** 2026-12-26
+* **Context:** ChaosPilot's Go control plane exposes read-only incident, anomaly episode, audit event, investigation, evidence snapshot, and reliability report APIs, plus gated recovery endpoints (`HTTP 503` when `CHAOSPILOT_RECOVERY_ENABLED=false`). Operators needed a professional, dark-themed SRE console to inspect real persisted incidents without introducing mock data, browser-exposed credentials, mutation surfaces, or backend redesign.
+* **Decision:**
+  * **Stack (`frontend/`):** Next.js `15.5.31` (latest 15.x Maintenance LTS security release, upgraded from initial `15.3.2`; App Router, `force-dynamic` Server Components), React `19.1.10` (upgraded from `19.1.0` to patch `CVE-2025-55182`), `eslint-config-next` `15.5.31`, strict TypeScript `5.8.3`, Tailwind CSS `3.4.17`, `postcss` `8.5.35` (upgraded from `8.5.3`), Recharts `2.15.3`, `lucide-react` `0.511.0`, and Vitest `3.1.4` + Testing Library, with pinned local dependencies (`package-lock.json`) running on per-user `nvm` Node.js `v22.24.0` inside WSL2.
+  * **Strict read-only, server-side loopback boundary:** All control-plane HTTP calls live exclusively in `frontend/src/lib/chaospilot-api.ts` guarded by `import "server-only"`. `CHAOSPILOT_API_URL` is validated at runtime to allow `http:`/`https:` loopback origins only (`127.0.0.1`, `localhost`, `::1`), rejecting embedded credentials, non-root paths, query strings, fragments, and external hosts without echoing raw invalid URLs into error messages. Request paths are validated against leading `//`, backslashes, control characters, and cross-origin resolution. `fetch()` enforces `method: "GET"`, `cache: "no-store"`, **`redirect: "error"`** (rejecting unexpected 3xx redirects), and an `8s` timeout. `next.config.ts` sets `poweredByHeader: false` and `images: { unoptimized: true }`. Both `dev` and `start` bind strictly to `-H 127.0.0.1 -p 3000`. Zero `NEXT_PUBLIC_*` tokens, zero `CHAOSPILOT_OPERATOR_TOKEN`, zero DB credentials, and zero mutation buttons exist in the frontend.
+  * **Honest representation & graceful degradation:**
+    * Control-plane `/readyz` is explicitly labeled API readiness only — **not** workload health.
+    * Topology renders the static configured path (`order-service → toxiproxy → payment-service`) with persisted active-anomaly counts and explicitly states live workload/proxy telemetry is unavailable via the current Go API.
+    * Missing/null durations and external `TTD`/`TTR`/`MTTD`/`MTTR` render as `Unavailable` (never `0`).
+    * AI RCA proposals explicitly display uncalibrated confidence (`is_calibrated_probability=false`) and state supported hypotheses are **not** confirmed root causes; recommended actions are labeled advisory only.
+    * Four recovery milestones (`Anomaly Cleared`, `Actuator Completed`, `Verified Recovery`, `Incident Resolved`) are rendered separately; unpersisted causal resolution linkage renders as `Null (not persisted)`.
+    * `RecoveryReliabilityView` uses `/reliability` as its primary source and degrades cleanly when `/recovery-actions` returns `HTTP 503` while recovery persistence is disabled.
+* **Alternatives Considered:**
+  * *Client-side browser fetches directly to Go API:* Rejected — would require CORS expansion and risk exposing backend topology/future auth tokens in browser code.
+  * *Adding a backend proxy/BFF or expanding Go API for live Prometheus/Toxiproxy status:* Deferred — violates Phase 11 minimal-scope discipline; static topology with honest unavailability notices keeps the Go control plane untouched.
+  * *Running `npm audit fix --force` to jump to Next.js 16.x:* Rejected — breaking major-version upgrade outside the requested 15.x maintenance line.
+* **Trade-offs & Consequences:**
+  * Live workload health, Prometheus scrape status, and live Toxiproxy proxy state are not displayed on `/`.
+  * **Resolved advisories:** Upgrading `next` (`15.3.2` → `15.5.31`) and `react`/`react-dom` (`19.1.0` → `19.1.10`) eliminated all direct Next.js critical/high CVEs (including `CVE-2025-66478` / `CVE-2025-55182` and subsequent 2026 15.x patches). Direct devDependency `postcss` (`8.5.3` → `8.5.35`) is patched.
+  * **Remaining `npm audit --omit=dev` (3: 1 moderate, 2 high, 0 critical):** `node_modules/next/node_modules/postcss` (`high`, bundled inside `next@15.5.31`, fixable only via breaking `next@16.5.3`; processes static build-time repo CSS only), `next@15.5.31` (`moderate`, transitive from bundled `postcss`), and `sharp` (`high`, optional image-optimization dep; `images.unoptimized: true` disables Next.js Image Optimization API). **Remaining dev-only (5):** `vitest@3.1.4`/`tinypool`/`@vitest/mocker` and `jsdom@26.1.0`/`parse5` (test-time only, never executed in production).
+  * Visual browser inspection/screenshots remain pending because `chrome_devtools` MCP tools were unavailable in the current session.
+* **Revisit Trigger:** Before any non-loopback deployment (evaluate Next.js 16.x LTS migration, `sharp` patch, and auth), or when a milestone explicitly adds live workload/proxy telemetry or operator mutation workflows.
+
+---
+
+## ADR-041: Interactive Reliability Engineering Lab, Dual Operating Modes & Allowlisted Prometheus Boundary (Phase 11 Expansion)
+
+* **Status:** Accepted (Implemented & Offline/SSR-Verified; Live Prometheus Integration Pending Docker WSL2 Restoration; Lab Controller Design Submitted for Review Only)
+* **Date:** 2026-12-27
+* **Context:** Expanding the Phase 11 read-only incident console into an interactive reliability engineering laboratory and educational platform (Operations Center, Chaos Playground, Experiment Library with timeline replays, explainable AI/recovery workflow stepper, 9-module Reliability Academy, and 10-node Architecture Explorer) without sacrificing strict security boundaries, factual honesty, or existing working backend/frontend code.
+* **Decision:**
+  * **Dual explicit operating modes (`frontend/src/lib/mode.ts`):** `CHAOSPILOT_MODE=demo` runs purely offline against curated archived evidence with zero backend requests; `CHAOSPILOT_MODE=lab` (default) queries loopback read-only Go API, Prometheus, and local runner manifests, degrading honestly to `Unavailable` when offline. Replayed evidence is always watermarked `HISTORICAL REPLAY` and never presented as live.
+  * **Bounded allowlisted read-only Prometheus client (`frontend/src/lib/prometheus-client.ts`):** `import "server-only"`, loopback-only origin validation (`127.0.0.1`, `localhost`, `::1`), rejects embedded credentials/paths/queries/fragments, `redirect: "error"`, `method: "GET"`, `cache: "no-store"`, `5s` timeout, fixed 15-minute / 30s-step range window, and **11 strictly fixed PromQL queries** keyed by ID. Zero arbitrary client-provided PromQL.
+  * **Read-only local runner manifest reader (`frontend/src/lib/runner-manifests.ts`):** Scans `CHAOSPILOT_RUNNER_DIR` (default `~/chaospilot-evidence/runner-runs`) with regex directory allowlisting, symlink rejection, realpath containment, and `512 KiB` per-file cap. No shell execution.
+  * **Curated historical archive (`frontend/src/lib/curated-experiments.ts`):** 13 verified records sourced verbatim from `evidence/` JSON files (`Exp 006`–`022`) plus honestly labeled `exp-023-timeout-01` (`BASELINE_FAILED`, zero fault injected). No fabricated numbers.
+  * **No browser mutation endpoints:** Proposed separate authenticated local lab controller documented in `frontend/LAB_CONTROLLER_DESIGN.md` for owner review before implementing any execution boundary. Public live execution remains deferred pending isolation, auth, quotas, and resource limits.
+* **Alternatives Considered:**
+  * *Exposing arbitrary PromQL passthrough via Next.js route handler:* Rejected — unnecessary query-injection/DoS surface; fixed allowlisted catalog covers Operations Center monitoring.
+  * *Embedding subprocess shell execution in Next.js API routes:* Rejected — violates strict separation of UI and actuator control plane.
+* **Trade-offs & Consequences:**
+  * Live Prometheus charts and Go API panels cannot be live-verified in this session because `docker` is unavailable in WSL2 following the server restart (manual Windows Docker Desktop / WSL integration required).
+  * Automated browser screenshots remain pending (`chrome_devtools` MCP unavailable).
+* **Revisit Trigger:** After Docker Desktop WSL integration is re-enabled (live-verify `/` Prometheus charts against running Compose stack) and after owner review of `frontend/LAB_CONTROLLER_DESIGN.md`.
