@@ -1,3 +1,4 @@
+import { MonitorRefresh } from "@/components/monitor-refresh";
 import { LabHome } from "@/components/lab-home";
 import Link from "next/link";
 import { ArrowUpRight, AlertTriangle, BookOpen, FlaskConical, Play } from "lucide-react";
@@ -60,7 +61,7 @@ export default async function OverviewPage() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-slate-100">Operations Center</h1>
           <p className="mt-0.5 text-xs text-muted">
-            Read-only snapshot of local services. Refresh to check again.
+            Read-only local snapshot · {formatUtcShort(new Date().toISOString())}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -81,6 +82,25 @@ export default async function OverviewPage() {
         </div>
       </header>
 
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <MonitorRefresh />
+        <Link href="/monitor" className="text-sm text-sky-300">Learn to read these signals →</Link>
+      </div>
+      {incidentsRes.ok && incidents.some(inc => inc.active_anomaly_count > 0) && (
+        <section className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
+          <h2 className="font-semibold text-amber-200">Incidents with active anomalies</h2>
+          <ul className="mt-2 divide-y divide-border text-sm">
+            {incidents.filter(inc => inc.active_anomaly_count > 0).slice(0, 5).map(inc =>
+              <li key={inc.incident_id} className="flex flex-wrap items-center gap-3 py-3">
+                <Link className="text-sky-300" href={`/incidents/${encodeURIComponent(inc.incident_id)}`}>{inc.service} · {shortenId(inc.incident_id, 10, 4)}</Link>
+                <StatusBadge label={inc.status} /> {inc.active_anomaly_count} active
+                <Link className="ml-auto text-sky-300" href={`/incidents/${encodeURIComponent(inc.incident_id)}?tab=timeline`}>Audit timeline →</Link>
+              </li>)}
+          </ul>
+          <Link className="text-sm text-sky-300" href="/incidents">All incident records →</Link>
+        </section>
+      )}
+
       {disconnected ? (
         <NoticeBanner kind="disconnected" title="Local control plane unreachable">
           Live laboratory sections degrade honestly to <span className="font-mono">Unavailable</span>. Start Docker Desktop / Compose to restore live telemetry, or explore offline verified archives in{" "}
@@ -95,7 +115,7 @@ export default async function OverviewPage() {
         </NoticeBanner>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricTile
           label="Control-Plane /readyz"
           value={readinessLabel}

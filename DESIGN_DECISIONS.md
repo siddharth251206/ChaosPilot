@@ -934,3 +934,17 @@ This file captures the foundational architectural decisions for **ChaosPilot**, 
   * Live Prometheus charts and Go API panels cannot be live-verified in this session because `docker` is unavailable in WSL2 following the server restart (manual Windows Docker Desktop / WSL integration required).
   * Automated browser screenshots remain pending (`chrome_devtools` MCP unavailable).
 * **Revisit Trigger:** After Docker Desktop WSL integration is re-enabled (live-verify `/` Prometheus charts against running Compose stack) and after owner review of `frontend/LAB_CONTROLLER_DESIGN.md`.
+
+---
+
+## ADR-042 — Separate browser simulations, recorded trials and operational snapshots
+
+**Status** Proposed for review, implemented in the uncommitted frontend.
+
+**Decision** Keep the new time-stepped teaching model pure and local to Playground. Use the existing curated archive for comparisons and case studies. Reload the Operations page to repeat the same bounded server-side reads. Auto-refresh is opt-in, stored per tab and skips hidden tabs. The original router refresh returned data but left the page in a pending transition in Chrome. A document reload replaces the whole snapshot at the cost of resetting keyboard focus.
+
+**Reason** Students can vary thresholds without changing the actual detector or consuming an investigation budget. Sharing the operational refresh path preserves URL validation, PromQL restrictions and the existing read-only API contract.
+
+**Alternatives** A second browser API would widen the trust boundary. Running the CLI in response to UI controls would change real infrastructure. Reusing simulated samples as an offline chart fallback would obscure provenance. All three were excluded.
+
+**Trade-offs** The teaching model deliberately simplifies distributions and sampling. Comparisons cover four runs with compatible detection clocks and retain their individual limitations. Each visible auto-refresh repeats the bounded Operations queries. Revisit the interval if query load increases.

@@ -11,15 +11,16 @@ import {
   FlaskConical,
   History,
   Network,
-  Orbit, Menu, X,
+  Orbit, Menu, X, GitCompare, Route,
 } from "lucide-react";
 import type { OperatingMode } from "@/lib/mode";
 
 const NAV_GROUPS = [
   {
-    label: "Inspect",
+    label: "Monitor",
     items: [
       { href: "/", label: "Operations", icon: Activity },
+      { href: "/monitor", label: "Read telemetry", icon: BarChart3 },
       { href: "/incidents", label: "Incidents", icon: AlertOctagon },
       { href: "/reliability", label: "Reliability reports", icon: BarChart3 },
     ],
@@ -29,6 +30,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/playground", label: "Chaos Playground", icon: FlaskConical },
       { href: "/experiments", label: "Experiment Library", icon: History },
+      { href: "/compare", label: "Compare runs", icon: GitCompare },
     ],
   },
   {
@@ -45,10 +47,13 @@ export function NavSidebar({ mode }: { mode: OperatingMode }) {
   const isDemo = mode === "demo";
 
   const [open, setOpen] = useState(false);
+  const investigate = { label: "Investigate", items: [{ href: "/investigate", label: "Recovery walkthrough", icon: Route }] };
   const groups = isDemo ? [
     { label: "Start", items: [{ href: "/", label: "Lab overview", icon: Activity }] },
-    ...NAV_GROUPS.slice(1),
-  ] : NAV_GROUPS;
+    NAV_GROUPS[2]!, NAV_GROUPS[1]!,
+    { label: "Monitor", items: [{ href: "/monitor", label: "Read telemetry", icon: BarChart3 }] },
+    investigate,
+  ] : [...NAV_GROUPS, investigate];
 
   return (
     <aside className="rail md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:overflow-y-auto">

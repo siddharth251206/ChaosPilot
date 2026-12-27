@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { BookOpen, CheckCircle2, ShieldAlert, Sliders } from "lucide-react";
 import { StatusBadge } from "./ui";
@@ -18,8 +19,21 @@ const LESSONS = [
 
 type LessonId = (typeof LESSONS)[number]["id"];
 
-export function AcademyLab() {
-  const [active, setActive] = useState<LessonId>("histograms");
+const practice: Record<LessonId, [string, string]> = {
+  deps: ["/playground", "Simulate a dependency failure"],
+  histograms: ["/monitor", "Read Exp 019 telemetry"],
+  thresholds: ["/playground", "Change detection thresholds"],
+  hysteresis: ["/playground", "Step through a rolling window"],
+  correlation: ["/experiments/experiment-011", "Replay the timeout"],
+  "ai-rca": ["/experiments/experiment-020", "Inspect automatic investigation"],
+  policy: ["/investigate", "Follow operator approval"],
+  verification: ["/experiments/experiment-019", "Replay verified recovery"],
+  slis: ["/compare", "Compare single trials"],
+};
+
+export function AcademyLab({ initial }: { initial?: string }) {
+  const [active, setActive] = useState<LessonId>(LESSONS.find(l => l.id === initial)?.id ?? "histograms");
+  const next = LESSONS[LESSONS.findIndex(l => l.id === active) + 1];
 
   // Interactive Lab 2: Histogram resolution
   const [bucketMode, setBucketMode] = useState<"coarse" | "refined">("refined");
@@ -96,6 +110,10 @@ export function AcademyLab() {
       </div>
 
       <div className="rounded-md border border-border bg-panel p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-sky-300">
+          <Link href={practice[active][0]}>{practice[active][1]} →</Link>
+          {next && <button onClick={() => setActive(next.id)}>Next lesson · {next.num} →</button>}
+        </div>
         {active === "deps" ? (
           <>
             <LessonHeader num="01" title="Distributed Systems & Dependency Failures" refPath="workloads/order-service/" />
@@ -318,13 +336,15 @@ export function AcademyLab() {
                 <label className="block"><span className="text-muted">Confirmed (s)</span><input type="number" value={confirmSec} onChange={(e) => setConfirmSec(Number(e.target.value))} className="mt-1 w-full rounded border border-border bg-canvas px-2 py-1 font-mono" /></label>
                 <label className="block"><span className="text-muted">Resolved (s)</span><input type="number" value={resolvedSec} onChange={(e) => setResolvedSec(Number(e.target.value))} className="mt-1 w-full rounded border border-border bg-canvas px-2 py-1 font-mono" /></label>
               </div>
+              {injectSec < 0 || confirmSec < injectSec || resolvedSec < confirmSec ?
+                <p role="alert">Use nonnegative times in order of injection, confirmation and resolution.</p> :
               <div className="grid gap-3 sm:grid-cols-2 font-mono">
                 <div className="rounded border border-border bg-canvas/60 p-2.5">Single-trial TTD: <strong className="text-sky-300">{(confirmSec - injectSec).toFixed(1)} s</strong></div>
                 <div className="rounded border border-border bg-canvas/60 p-2.5">Single-trial TTR: <strong className="text-emerald-300">{(resolvedSec - injectSec).toFixed(1)} s</strong></div>
-              </div>
+              </div>}
               <p className="flex items-start gap-1.5 text-[11px] text-amber-200/90">
                 <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span><strong>n=1 ≠ MTTD/MTTR.</strong> Default Exp 019 numbers shown above (25 s TTD, 155 s inject→resolved, operator-approved). Multiple independent runs are required before claiming mean reliability metrics.</span>
+                <span><strong>n=1 ≠ MTTD/MTTR.</strong> This exercise uses rounded Exp 019 defaults. Edits are hypothetical. Multiple independent runs are required before claiming mean reliability metrics.</span>
               </p>
             </div>
           </>
@@ -337,8 +357,9 @@ export function AcademyLab() {
 function LessonHeader({ num, title, refPath }: { num: string; title: string; refPath: string }) {
   return (
     <div className="border-b border-border pb-3">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-sky-400">Module {num} · {refPath}</div>
-      <h2 className="mt-0.5 text-base font-semibold text-slate-100">{title}</h2>
+      <div className="font-mono text-[10px] uppercase tracking-wider text-sky-400">Module {num}</div>
+      <h2 className="mt-0.5 text-lg font-semibold text-slate-100">{title}</h2>
+      <details className="text-sm text-muted"><summary>Source code</summary><code>{refPath}</code></details>
     </div>
   );
 }

@@ -211,3 +211,24 @@ The following live Docker Compose verification results were recorded from prior 
   * *Not verified:* Live Prometheus chart rendering against running Compose stack (`docker` unavailable in WSL2 after restart; `deploy/.env` safety flags verified `false`) and browser visual screenshots (`chrome_devtools` MCP unavailable).
 
 *(Note: The `http_request_panics_total{code,committed}` panic regression cases and synthetic `code="499"` no-response caller cancellation paths are verified by deterministic Go unit and `-race` integration tests; they were not injected as live Compose faults.)*
+
+## Phase 11 learning journeys (ADR-042)
+
+From `frontend/` under Node 22, run `npm run lint && npm run typecheck && npm test && npm run build`. Use the production build for the checks below. Start one mode at a time.
+
+```bash
+CHAOSPILOT_MODE=demo node_modules/.bin/next start -H 127.0.0.1 -p 3213
+CHAOSPILOT_MODE=lab node_modules/.bin/next start -H 127.0.0.1 -p 3201
+```
+
+Request `/`, `/academy`, `/architecture`, `/playground`, `/experiments`, `/experiments/experiment-019`, `/experiments/exp-023-timeout-01`, `/incidents`, `/incidents/inc-test`, `/reliability`, `/monitor`, `/investigate` and `/compare`. Check the mode label in each response in addition to HTTP 200. An unavailable local API must not substitute historical data.
+
+### Browser checks
+
+Use 390, 768 and 1440 px wide Chrome viewports with reduced motion. Check keyboard access and document scroll width on each learning surface.
+
+1. At /playground expand Detection thresholds. Set delay after removal to 400 ms, jump to removal and skip to the end. The latency rule stays open. Raise the clearing threshold to 400 ms. Expect clearance without verified resolution.
+2. Select timeout and lower the streak to two checks. Step once from the initial tick. Verify HTTP 504 and active latency, then skip past removal and observe clearance. Switch to disconnect and verify HTTP 502. Confirm the original archive remains separate.
+3. At /compare choose Exp 019 and Exp 022. Confirm 70.275 s verification applies only to 019. Exp 022 has a separate clearance duration. Check missing values stay unavailable.
+4. Answer the telemetry question at /monitor. Walk all seven /investigate stages using Enter, open the policy exercise and test the disabled and enabled decisions. All interactions must remain local.
+5. With local services running, check the Operations charts, active records, manual refresh, opt-in refresh and audit timeline. For isolated rendering tests, use loopback GET fixtures based on `evidence/experiment-022/reliability-at-detection.json` and `prometheus-exports.json`. Map by signal because archived queries include route selectors. Order, dependency and Payment latency and Order throughput each contain 40 samples. The 5xx series contains no samples and should have no drawn line. A fixture run does not verify real service connectivity or runtime health.

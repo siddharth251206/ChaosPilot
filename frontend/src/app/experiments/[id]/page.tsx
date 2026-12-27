@@ -50,6 +50,8 @@ export default async function ExperimentReplayPage({
       <header>
         <div className="kicker mb-2 text-violet-300">Historical replay · {exp.shortLabel} · <time className="whitespace-nowrap">{exp.dateUtc}</time></div>
         <h1>{exp.id === "experiment-019" ? "From slow orders to verified recovery" : exp.title}</h1>
+        {["experiment-019", "experiment-020", "experiment-021", "experiment-022"].includes(id) &&
+          <Link className="my-2 inline-block text-sm text-sky-300 underline" href={`/compare?run=${id}`}>Compare this run →</Link>}
         <details className="text-sm text-muted">
           <summary>Fault and recorded outcome</summary>
           <p>{exp.faultSummary}</p>

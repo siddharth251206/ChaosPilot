@@ -18,7 +18,7 @@ export default function PlaygroundPage() {
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-slate-100">Chaos Playground</h1>
-          <p className="mt-0.5 text-xs text-muted">Choose a fault to compare expected behavior with archived runs. Execution requires the local CLI.</p>
+          <p className="mt-0.5 text-xs text-muted">Choose a fault and step through the simulation. Real experiments run separately in the local CLI.</p>
         </div>
         <Link href="/experiments" className="text-xs text-sky-300 hover:underline">
           Open Experiment Library →

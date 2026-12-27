@@ -1,5 +1,6 @@
 "use client";
 
+import { FaultSandbox } from "./fault-sandbox";
 import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ShieldAlert, Terminal } from "lucide-react";
@@ -25,39 +26,43 @@ export function ChaosPlayground({ experiments }: { experiments: CuratedExperimen
 
   return (
     <div className="space-y-5">
-      <div className="grid gap-2.5 lg:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2">
         {CHAOS_SCENARIOS.map((s) => {
           const active = s.id === selectedId;
           return (
             <button
-              key={s.id} aria-pressed={active}
+              key={s.id} aria-pressed={active} aria-label={s.title + " " + s.id}
               type="button"
               onClick={() => setSelectedId(s.id)}
-              className={`rounded-md border p-3.5 text-left transition-colors ${
+              className={`rounded-md border p-2 lg:p-3.5 text-center lg:text-left transition-colors ${
                 active
                   ? "border-sky-500/60 bg-sky-500/10"
                   : "border-border bg-panel hover:border-slate-600"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-semibold lg:hidden">{s.id === "disconnect" ? "Disconnect" : s.id === "timeout_3000ms" ? "Timeout" : "Latency"}</div>
+              <div className="hidden lg:flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-xs font-semibold text-slate-100">{s.id}</span>
                 <StatusBadge label={s.expectedRules.length === 2 ? "2 rules" : "1 rule"} toneOverride={s.id === "disconnect" ? "crimson" : s.id === "timeout_3000ms" ? "amber" : "cyan"} />
               </div>
-              <div className="mt-1.5 text-xs text-muted">{s.title}</div>
-              <div className="mt-2 font-mono text-[10px] text-subtle">HTTP: {s.expectedHttpCodes.join(" / ")}</div>
+              <div className="mt-1.5 hidden lg:block text-xs text-muted">{s.title}</div>
+              <div className="mt-2 hidden lg:block font-mono text-[10px] text-subtle">HTTP: {s.expectedHttpCodes.join(" / ")}</div>
             </button>
           );
         })}
       </div>
 
+      <FaultSandbox key={scenario.id} scenario={scenario.id} />
+
       <div className="rounded-md border border-border bg-panel p-4">
+        <h2 className="kicker mb-4 text-violet-300">Original scenario · archived evidence</h2>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-100">{scenario.title}</h2>
             <details className="text-sm text-muted"><summary>Proxy settings</summary><code>{scenario.toxicConfig}</code></details>
           </div>
           <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-amber-200">
-            Preview only
+            Fixed preset
           </span>
         </div>
 

@@ -23,7 +23,7 @@ export function ServiceTopology({
     <div className="space-y-3">
       <div className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-center">
         <div className="flex-1 rounded-md border border-border bg-elevated/60 p-3.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Server className="h-4 w-4 text-sky-400" aria-hidden="true" />
               <span className="font-mono text-xs font-semibold text-slate-100">order-service</span>
@@ -60,7 +60,7 @@ export function ServiceTopology({
         </div>
 
         <div className="flex-1 rounded-md border border-dashed border-amber-500/35 bg-amber-500/5 p-3.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-amber-400" aria-hidden="true" />
               <span className="font-mono text-xs font-semibold text-slate-100">toxiproxy</span>
@@ -82,7 +82,7 @@ export function ServiceTopology({
         </div>
 
         <div className="flex-1 rounded-md border border-border bg-elevated/60 p-3.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Server className="h-4 w-4 text-sky-400" aria-hidden="true" />
               <span className="font-mono text-xs font-semibold text-slate-100">payment-service</span>

@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { ArrowRight, BookOpen, FlaskConical, Network, Play, WifiOff } from "lucide-react";
+import { Route, BarChart3, ArrowRight, BookOpen, FlaskConical, Play, WifiOff } from "lucide-react";
 import { CURATED_EXPERIMENTS } from "@/lib/curated-experiments";
 
 const paths = [
-  { href: "/playground", icon: FlaskConical, title: "Compare faults", hint: "Latency, timeout and disconnect" },
-  { href: "/academy", icon: BookOpen, title: "Try a lesson", hint: "9 modules with interactive exercises" },
-  { href: "/architecture", icon: Network, title: "Trace the architecture", hint: "10 components and their connections" },
+  { href: "/playground", icon: FlaskConical, title: "Experiment with faults", hint: "Simulate delays, timeouts and disconnects" },
+  { href: "/academy", icon: BookOpen, title: "Learn reliability engineering", hint: "9 modules with interactive exercises" },
+  { href: "/monitor", icon: BarChart3, title: "Monitor service behavior", hint: "Read telemetry across the payment path" },
+  { href: "/investigate", icon: Route, title: "Investigate an incident", hint: "Follow the evidence through verification" },
 ];
 
 const archive = [
@@ -89,6 +90,7 @@ export function LabHome({ offline = false }: { offline?: boolean }) {
               <span>{title}<small>{hint}</small></span><Play size={16} />
             </Link>
           ))}
+          <Link href="/compare" className="path text-sky-300">Compare measured runs <ArrowRight size={16} /></Link>
         </section>
       </div>
     </div>

@@ -27,7 +27,7 @@ export function InvestigationView({
         </NoticeBanner>
       ) : null}
 
-      {!investigations || investigations.length === 0 ? (
+      {investigationsError && !investigations ? null : !investigations || investigations.length === 0 ? (
         <EmptyState
           title="No investigation revisions for this episode"
           description="No AI root-cause investigation has been recorded for the selected anomaly opening event."
@@ -49,7 +49,9 @@ export function InvestigationView({
               }
             >
               <div className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <details className="text-sm">
+                  <summary>Workflow timing, tokens and revision history</summary>
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded border border-border bg-elevated/40 p-3">
                     <div className="text-[10px] uppercase tracking-wider text-muted">Workflow Duration</div>
                     <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-slate-100">
@@ -86,7 +88,8 @@ export function InvestigationView({
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] text-subtle">{formatUtcShort(inv.completed_at)}</div>
                   </div>
-                </div>
+                  </div>
+                </details>
 
                 {inv.failure_reason ? (
                   <NoticeBanner kind="warn" title={`Investigation ended with ${inv.status}`}>
@@ -101,7 +104,7 @@ export function InvestigationView({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
                           <FileSearch className="h-3.5 w-3.5 text-violet-400" aria-hidden="true" />
-                          RCA Hypothesis
+                          AI root cause hypothesis
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge label={prop.assessment_status} toneOverride="violet" />
