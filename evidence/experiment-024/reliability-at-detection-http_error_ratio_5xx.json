@@ -1,0 +1,71 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-28T19:00:12.887155Z",
+  "snapshot_isolation": "repeatable_read_only",
+  "incident": {
+    "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+    "service": "order-service",
+    "status": "OPEN",
+    "opened_at": "2026-12-23T18:11:36.907674Z",
+    "updated_at": "2026-12-28T19:00:08.714839Z",
+    "resolved_at": null,
+    "escalated_at": null,
+    "version": 13
+  },
+  "anomaly": {
+    "opening_event_id": "anom-28785f4dd367923b2f1eefb0f2d4ad3666d7096a7163a46917a1a1cbebba50f6",
+    "rule_id": "http_error_ratio_5xx",
+    "first_observed_at": "2026-12-28T18:59:58.714192334Z",
+    "confirmed_at": "2026-12-28T19:00:08.714839284Z",
+    "breach_confirmation_ms": {
+      "value_ms": 10000.64695
+    },
+    "cleared_at": null,
+    "clearing_event_id": null,
+    "active_duration_ms": {
+      "value_ms": null,
+      "unavailable_reason": "anomaly_not_cleared"
+    }
+  },
+  "investigations": [],
+  "unlinked_dispatch_jobs": [],
+  "unmatched_linked_dispatch_jobs": [],
+  "recoveries": [],
+  "external_ground_truth": {
+    "fault_injected_at": {
+      "value": null,
+      "unavailable_reason": "external_ground_truth_not_persisted"
+    },
+    "ttd_ms": {
+      "value_ms": null,
+      "unavailable_reason": "requires_external_fault_injection_timestamp"
+    },
+    "ttr_ms": {
+      "value_ms": null,
+      "unavailable_reason": "requires_external_fault_injection_timestamp"
+    },
+    "mttd_ms": {
+      "value_ms": null,
+      "unavailable_reason": "single_episode_report_not_statistical_average"
+    },
+    "mttr_ms": {
+      "value_ms": null,
+      "unavailable_reason": "single_episode_report_not_statistical_average"
+    }
+  },
+  "truncated": false,
+  "truncation": {
+    "investigations": false,
+    "dispatch_jobs": false,
+    "recoveries": false
+  },
+  "disclaimers": [
+    "breach_confirmation_ms measures first_observed_at to confirmed_at, NOT fault onset to detection (TTD).",
+    "Anomaly clearance does NOT imply incident resolution.",
+    "Actuator execution completion does NOT imply verified recovery.",
+    "model_workflow_duration_ms is NOT full automatic dispatch duration.",
+    "Single-episode timings are NOT statistical MTTD or MTTR.",
+    "Episode-specific verification.incident_resolved_at is null because no explicit action_id/verification_id causal linkage is persisted on RESOLVED lifecycle transitions; top-level incident.resolved_at is current incident metadata only.",
+    "Manual fault removal or operator-approved lab remediation is NOT autonomous remediation."
+  ]
+}

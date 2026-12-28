@@ -1,0 +1,10 @@
+cmd=/home/shset/projects/ChaosPilot/scripts/fault-inject.sh --url http://127.0.0.1:8474 --proxy payment-service disconnect
+begin=2026-12-28T18:59:46.953314Z
+end=2026-12-28T18:59:46.988890Z
+rc=0
+timed_out=False
+---stdout---
+2026-12-28T18:59:46Z proxy=payment-service mode=disconnect action=disabled
+
+---stderr---
+

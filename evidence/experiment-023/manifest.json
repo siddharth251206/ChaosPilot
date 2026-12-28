@@ -1,0 +1,225 @@
+{
+  "schema_version": "2.0",
+  "runner_version": "2.0",
+  "experiment_id": "exp-023-timeout-02",
+  "status": "COMPLETED",
+  "started_at": "2026-12-28T18:53:14.156317Z",
+  "updated_at": "2026-12-28T18:56:04.749836Z",
+  "git_commit": "d6e9ecbbc72ed0feb844fc7d2927abc3595bc5d1",
+  "scenario": {
+    "name": "timeout_3000ms",
+    "proxy": "payment-service",
+    "mode": "timeout",
+    "toxic_name": "chaospilot-latency",
+    "toxic_type": "latency",
+    "stream": "downstream",
+    "latency_ms": 3000,
+    "jitter_ms": 0,
+    "toxicity": "1.0",
+    "expected_service": "order-service",
+    "expected_rules": [
+      "http_p95_latency",
+      "http_error_ratio_5xx"
+    ],
+    "expected_fault_http_codes": [
+      201,
+      504
+    ]
+  },
+  "expected_rules": [
+    "http_p95_latency",
+    "http_error_ratio_5xx"
+  ],
+  "endpoints": {
+    "api_url": "http://127.0.0.1:8080",
+    "prometheus_url": "http://127.0.0.1:9090",
+    "toxiproxy_url": "http://127.0.0.1:8474",
+    "order_url": "http://127.0.0.1:8081/orders"
+  },
+  "timings": {
+    "baseline_duration_s": 70.0,
+    "baseline_min_requests": 20,
+    "detection_timeout_s": 90.0,
+    "clearance_timeout_s": 120.0,
+    "poll_interval_s": 5.0
+  },
+  "preflight": {
+    "checked_at": "2026-12-28T18:53:14.149267Z",
+    "api_ready": true,
+    "prometheus_targets": {
+      "order-service": "up",
+      "payment-service": "up"
+    },
+    "proxy_identity": {
+      "name": "payment-service",
+      "listen": "[::]:8666",
+      "upstream": "payment-service:8082",
+      "enabled": true
+    },
+    "safety_flags": {
+      "CHAOSPILOT_RECOVERY_ENABLED": "false",
+      "CHAOSPILOT_TOXIPROXY_ACTUATOR_ENABLED": "false",
+      "CHAOSPILOT_AUTO_DISPATCH_ENABLED": "false"
+    },
+    "incident_count": 2,
+    "active_anomaly_count": 0,
+    "git_commit": "d6e9ecbbc72ed0feb844fc7d2927abc3595bc5d1"
+  },
+  "phases": {
+    "baseline": {
+      "started_at": "2026-12-28T18:53:14.167147Z",
+      "finished_at": "2026-12-28T18:54:26.546675Z",
+      "requests_observed": 130,
+      "errors_observed": 0,
+      "baseline_anomaly_count": 0
+    },
+    "injection": {
+      "fault_inject_begin_at": "2026-12-28T18:54:26.553981Z",
+      "fault_inject_end_at": "2026-12-28T18:54:26.616461Z",
+      "command_rc": 0,
+      "confirmed": true,
+      "ambiguous": false
+    },
+    "detection": {
+      "started_at": "2026-12-28T18:54:26.637969Z",
+      "completed_at": "2026-12-28T18:55:02.768964Z",
+      "expected_rules": [
+        "http_error_ratio_5xx",
+        "http_p95_latency"
+      ],
+      "detected_rules": [
+        "http_error_ratio_5xx",
+        "http_p95_latency"
+      ],
+      "missing_expected_rules": [],
+      "correlated_into_single_incident": true,
+      "incident_ids": [
+        "inc-1c47777e2157a96e820af25331f040dc"
+      ]
+    },
+    "cleanup": {
+      "fault_clear_begin_at": "2026-12-28T18:55:02.803195Z",
+      "fault_clear_end_at": "2026-12-28T18:55:02.820268Z",
+      "action": "deleted_target_toxic",
+      "delete_http_status": 204,
+      "verify_rc": 0,
+      "verified_clean": true,
+      "operator_intervention_required": false,
+      "target_toxic_removed": true,
+      "other_toxics_preserved": [],
+      "other_managed_prefix_toxics_preserved": [],
+      "ambiguous_ownership": false,
+      "reason": null,
+      "ownership_note": "matching configuration alone cannot prove ownership against concurrent out-of-band modifications",
+      "cas_limitation": "Toxiproxy API lacks atomic compare-and-swap (CAS); concurrent out-of-band modifications between GET inspection and DELETE/POST cannot be prevented."
+    },
+    "clearance": {
+      "started_at": "2026-12-28T18:55:02.847265Z",
+      "completed_at": "2026-12-28T18:56:04.614717Z",
+      "cleared_rules": [
+        "http_error_ratio_5xx",
+        "http_p95_latency"
+      ],
+      "uncleared_rules": []
+    },
+    "traffic": {
+      "started": true,
+      "pid": 11901,
+      "rc": 0,
+      "forced_kill": false,
+      "summary": {
+        "available": true,
+        "provenance": "script_summary",
+        "completeness": "complete",
+        "total": 255,
+        "http_2xx": 242,
+        "http_402": 0,
+        "http_4xx_other": 0,
+        "http_5xx": 13,
+        "transport_errors": 0,
+        "malformed_or_ignored_lines": 0,
+        "duplicate_request_ids": 0,
+        "terminated_marker_seen": false,
+        "http_status_counts": {
+          "201": 242,
+          "504": 13
+        },
+        "elapsed_s": 170.439,
+        "effective_rps": 1.496,
+        "latency_ms_min": 1.55,
+        "latency_ms_avg": 114.64,
+        "latency_ms_max": 2122.32
+      }
+    }
+  },
+  "limitations": [
+    "Best-effort cleanup cannot run after SIGKILL, OOM kill, or host power loss.",
+    "Local flock serializes runner instances only; it cannot prevent out-of-band Toxiproxy modifications.",
+    "matching configuration alone cannot prove ownership against concurrent out-of-band modifications",
+    "Toxiproxy API lacks atomic compare-and-swap (CAS); concurrent out-of-band modifications between GET inspection and DELETE/POST cannot be prevented.",
+    "Ground-truth fault timestamps live in this manifest only, never fabricated in the reliability API."
+  ],
+  "baseline_known_opening_count": 13,
+  "episodes": [
+    {
+      "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+      "opening_event_id": "anom-a4f215ecc5027f32087d88e4a18162c225a058a40e4e94fb70a69f6c8d4319c1",
+      "service": "order-service",
+      "rule_id": "http_p95_latency",
+      "opened_at": "2026-12-28T18:54:55.004618Z",
+      "detected_at": "2026-12-28T18:54:57.745966Z",
+      "cleared_at": "2026-12-28T18:56:01.553993Z",
+      "clearing_event_id": "anom-b525fa3b571632a4635f0b7a0bbd8c641b6efa91f56137ce97f7d479baaafe1e",
+      "clearance_observed_at": "2026-12-28T18:56:04.599620Z",
+      "first_observed_at": "2026-12-28T18:54:43.979247036Z",
+      "confirmed_at": "2026-12-28T18:54:55.004618135Z",
+      "breach_confirmation_ms": {
+        "value_ms": 11025.371099
+      }
+    },
+    {
+      "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+      "opening_event_id": "anom-6e6ff086d6f8b2b8b89c6ff6478c11acb40cbd8729c47e8a2371a1072a8df644",
+      "service": "order-service",
+      "rule_id": "http_error_ratio_5xx",
+      "opened_at": "2026-12-28T18:55:00.006115Z",
+      "detected_at": "2026-12-28T18:55:02.762513Z",
+      "cleared_at": "2026-12-28T18:56:01.553993Z",
+      "clearing_event_id": "anom-b46961f81eedfc60c544b48548dbeeffbd26ebf5e1d475876e9ecd37244b5ad0",
+      "clearance_observed_at": "2026-12-28T18:56:04.608184Z",
+      "first_observed_at": "2026-12-28T18:54:50.005879282Z",
+      "confirmed_at": "2026-12-28T18:55:00.006115993Z",
+      "breach_confirmation_ms": {
+        "value_ms": 10000.236711
+      }
+    }
+  ],
+  "missing_expected_rules": [],
+  "unexpected_anomalies": [],
+  "duplicate_anomalies": [],
+  "incident_ids": [
+    "inc-1c47777e2157a96e820af25331f040dc"
+  ],
+  "correlated_into_single_incident": true,
+  "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+  "opening_event_id": "anom-a4f215ecc5027f32087d88e4a18162c225a058a40e4e94fb70a69f6c8d4319c1",
+  "exit_code": 0,
+  "finished_at": "2026-12-28T18:56:04.637119Z",
+  "reliability_reports_captured": {
+    "http_p95_latency": "reliability-report-http_p95_latency.json",
+    "http_error_ratio_5xx": "reliability-report-http_error_ratio_5xx.json"
+  },
+  "reliability_report_captured": true,
+  "evidence_completeness": {
+    "status": "complete",
+    "traffic_provenance": "script_summary",
+    "traffic_completeness": "complete",
+    "reliability_reports_captured": {
+      "http_p95_latency": "reliability-report-http_p95_latency.json",
+      "http_error_ratio_5xx": "reliability-report-http_error_ratio_5xx.json"
+    },
+    "prometheus_exports_captured": true,
+    "api_log_captured": true,
+    "notes": []
+  }
+}

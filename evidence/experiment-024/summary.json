@@ -1,0 +1,173 @@
+{
+  "schema_version": "2.0",
+  "runner_version": "2.0",
+  "experiment_id": "exp-024-disconnect-01",
+  "scenario": "disconnect",
+  "status": "COMPLETED",
+  "exit_code": 0,
+  "error": null,
+  "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+  "incident_ids": [
+    "inc-1c47777e2157a96e820af25331f040dc"
+  ],
+  "opening_event_id": "anom-28785f4dd367923b2f1eefb0f2d4ad3666d7096a7163a46917a1a1cbebba50f6",
+  "expected_rules": [
+    "http_error_ratio_5xx"
+  ],
+  "missing_expected_rules": [],
+  "unexpected_anomalies": [],
+  "duplicate_anomalies": [],
+  "correlated_into_single_incident": true,
+  "opening_stagger_ms": {
+    "value_ms": null,
+    "unavailable_reason": "single_rule_scenario"
+  },
+  "episodes": [
+    {
+      "incident_id": "inc-1c47777e2157a96e820af25331f040dc",
+      "opening_event_id": "anom-28785f4dd367923b2f1eefb0f2d4ad3666d7096a7163a46917a1a1cbebba50f6",
+      "clearing_event_id": "anom-3b7cb2ac39810a586f577d315d76b01d207c6ffd8962e3be577d572dddf50e32",
+      "service": "order-service",
+      "rule_id": "http_error_ratio_5xx",
+      "first_observed_at": "2026-12-28T18:59:58.714192334Z",
+      "confirmed_at": "2026-12-28T19:00:08.714839284Z",
+      "cleared_at": "2026-12-28T19:01:20.529049Z",
+      "ttd_from_inject_end_ms": {
+        "value_ms": 21725.949284
+      },
+      "ttd_from_inject_begin_ms": {
+        "value_ms": 21761.525284
+      },
+      "first_observed_to_confirmation_ms": {
+        "value_ms": 10000.64695
+      },
+      "fault_removal_to_clearance_ms": {
+        "value_ms": 67617.899
+      },
+      "active_anomaly_duration_ms": {
+        "value_ms": 71814.209716
+      }
+    }
+  ],
+  "ground_truth_timestamps": {
+    "fault_inject_begin_at": "2026-12-28T18:59:46.953314Z",
+    "fault_inject_end_at": "2026-12-28T18:59:46.988890Z",
+    "fault_clear_begin_at": "2026-12-28T19:00:12.894224Z",
+    "fault_clear_end_at": "2026-12-28T19:00:12.911150Z"
+  },
+  "metrics": {
+    "fault_duration_ms": {
+      "value_ms": 25922.26
+    },
+    "baseline_anomaly_count": 0
+  },
+  "traffic": {
+    "available": true,
+    "provenance": "script_summary",
+    "completeness": "complete",
+    "total": 312,
+    "http_2xx": 264,
+    "http_402": 0,
+    "http_4xx_other": 0,
+    "http_5xx": 48,
+    "transport_errors": 0,
+    "malformed_or_ignored_lines": 0,
+    "duplicate_request_ids": 0,
+    "terminated_marker_seen": false,
+    "http_status_counts": {
+      "201": 264,
+      "502": 48
+    },
+    "elapsed_s": 169.874,
+    "effective_rps": 1.837,
+    "latency_ms_min": 1.51,
+    "latency_ms_avg": 2.51,
+    "latency_ms_max": 8.47
+  },
+  "traffic_by_phase": {
+    "available": true,
+    "timestamp_granularity": "whole_second",
+    "timestamp_semantics": "request_initiation_whole_second_plus_latency_ms",
+    "expected_fault_http_codes": [
+      201,
+      502
+    ],
+    "boundaries_utc": {
+      "fault_inject_begin_at": "2026-12-28T18:59:46.953314Z",
+      "fault_inject_end_at": "2026-12-28T18:59:46.988890Z",
+      "fault_clear_begin_at": "2026-12-28T19:00:12.894224Z",
+      "fault_clear_end_at": "2026-12-28T19:00:12.911150Z"
+    },
+    "phases": {
+      "baseline": {
+        "total": 130,
+        "http_2xx": 130,
+        "http_5xx": 0,
+        "transport_errors": 0,
+        "expected_fault_responses": 0,
+        "unexpected_responses": 0,
+        "http_status_counts": {
+          "201": 130
+        }
+      },
+      "fault": {
+        "total": 46,
+        "http_2xx": 0,
+        "http_5xx": 46,
+        "transport_errors": 0,
+        "expected_fault_responses": 46,
+        "unexpected_responses": 0,
+        "http_status_counts": {
+          "502": 46
+        }
+      },
+      "post_fault": {
+        "total": 132,
+        "http_2xx": 132,
+        "http_5xx": 0,
+        "transport_errors": 0,
+        "expected_fault_responses": 0,
+        "unexpected_responses": 0,
+        "http_status_counts": {
+          "201": 132
+        }
+      },
+      "ambiguous_boundary": {
+        "total": 4,
+        "http_2xx": 2,
+        "http_5xx": 2,
+        "transport_errors": 0,
+        "expected_fault_responses": 0,
+        "unexpected_responses": 0,
+        "http_status_counts": {
+          "201": 2,
+          "502": 2
+        }
+      }
+    },
+    "note": "Each request spans [ts_floor, ts_floor+999.999999ms+latency_ms]; any request whose possible interval overlaps injection or removal boundaries is placed in ambiguous_boundary."
+  },
+  "evidence_completeness": {
+    "status": "complete",
+    "traffic_provenance": "script_summary",
+    "traffic_completeness": "complete",
+    "reliability_reports_captured": {
+      "http_error_ratio_5xx": "reliability-report-http_error_ratio_5xx.json"
+    },
+    "prometheus_exports_captured": true,
+    "api_log_captured": true,
+    "notes": []
+  },
+  "cleanup_verified": true,
+  "operator_intervention_required": false,
+  "ambiguous_injection_outcome": false,
+  "incident_resolution_claimed": false,
+  "is_statistical_average": false,
+  "disclaimers": [
+    "Single-trial timings are NOT statistical MTTD or MTTR.",
+    "fault_removal_to_clearance_ms measures manual/runner fault removal to anomaly clearance, NOT autonomous MTTR.",
+    "Anomaly clearance does NOT constitute verified incident resolution.",
+    "Ground-truth timestamps are stored here and in manifest.json, not fabricated in the reliability API.",
+    "Toxiproxy API lacks atomic compare-and-swap (CAS); concurrent out-of-band modifications between GET inspection and DELETE/POST cannot be prevented."
+  ]
+}

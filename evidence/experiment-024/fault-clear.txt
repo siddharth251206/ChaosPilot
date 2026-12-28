@@ -1,0 +1,9 @@
+begin=2026-12-28T19:00:12.894224Z
+end=2026-12-28T19:00:12.911150Z
+method=POST url=http://127.0.0.1:8474/proxies/payment-service body={"enabled":true}
+http_status=200
+verify_rc=0
+verified_clean=True
+other_toxics_preserved=none
+cas_limitation=Toxiproxy API lacks atomic compare-and-swap (CAS); concurrent out-of-band modifications between GET inspection and DELETE/POST cannot be prevented.
+body={"name":"payment-service","listen":"[::]:8666","upstream":"payment-service:8082","enabled":true,"Logger":{},"toxics":[]}
