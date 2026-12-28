@@ -103,14 +103,14 @@ export default async function OverviewPage() {
 
       {disconnected ? (
         <NoticeBanner kind="disconnected" title="Local control plane unreachable">
-          Live laboratory sections degrade honestly to <span className="font-mono">Unavailable</span>. Start Docker Desktop / Compose to restore live telemetry, or explore offline verified archives in{" "}
+          Check Docker Desktop and Compose, then refresh. You can still open the{" "}
           <Link href="/experiments" className="underline text-sky-300">Experiment Library</Link> and{" "}
           <Link href="/academy" className="underline text-sky-300">Academy</Link>.
         </NoticeBanner>
       ) : null}
 
       {openIdleCount > 0 ? (
-        <NoticeBanner kind="info" title={`${openIdleCount} OPEN incident${openIdleCount === 1 ? "" : "s"} currently have 0 active anomalies`}>
+        <NoticeBanner kind="info" title={`${openIdleCount} OPEN incident${openIdleCount === 1 ? "" : "s"} · no active anomalies`}>
           <span className="font-mono">OPEN</span> means unresolved lifecycle status — it does <strong>not</strong> imply an active outage when active anomaly count is 0.
         </NoticeBanner>
       ) : null}
@@ -129,13 +129,13 @@ export default async function OverviewPage() {
               ? `${Number(Boolean(prom.targets.orderServiceUp)) + Number(Boolean(prom.targets.paymentServiceUp))}/2 UP`
               : "Unavailable"
           }
-          sublabel="Allowlisted up{job=...} — scrape UP ≠ business health"
+          sublabel="Successful scrapes do not prove request success"
           tone={prom && targetsKnown ? (prom.targets.orderServiceUp && prom.targets.paymentServiceUp ? "emerald" : "crimson") : "slate"}
         />
         <MetricTile
           label="Active Anomalies"
           value={incidentsRes.ok ? activeAnomaliesTotal : "Unavailable"}
-          sublabel={hasMoreIncidents ? "First 100 incidents loaded" : "Uncleared persisted anomaly episodes"}
+          sublabel={hasMoreIncidents ? "First 100 incidents loaded" : "Episodes without a recorded clearance"}
           tone={activeAnomaliesTotal > 0 ? "crimson" : "slate"}
         />
         <MetricTile
@@ -148,7 +148,7 @@ export default async function OverviewPage() {
           sublabel={
             prom && prom.instant.order_5xx_ratio !== null
               ? `5xx ratio: ${(prom.instant.order_5xx_ratio * 100).toFixed(2)}% · ${prom.instant.order_rps?.toFixed(2) ?? "—"} req/s`
-              : "No active live Prometheus samples"
+              : "5xx rate unavailable"
           }
           tone={prom && (prom.instant.order_p95 ?? 0) > 0.5 ? "amber" : "cyan"}
         />
@@ -178,7 +178,7 @@ export default async function OverviewPage() {
         subtitle={
           prom
             ? `15m range window (step ${prom.stepSeconds}s) collected ${formatUtcShort(prom.collectedAt)} · query errors: ${prom.queryErrors}`
-            : "Server-side loopback Prometheus query_range (no arbitrary client PromQL)"
+            : "Check the local Prometheus service to see the last 15 minutes."
         }
       >
         {prom ? (

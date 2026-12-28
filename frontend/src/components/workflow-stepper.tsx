@@ -87,6 +87,7 @@ export function WorkflowStepper({ reliability }: { reliability: ReliabilityRepor
         <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-subtle">
           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-400" />executed</span>
           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-400" />failed/denied</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-amber-300" />pending or uncertain</span>
           <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-slate-500" />not executed</span>
         </div>
       </div>

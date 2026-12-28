@@ -16,7 +16,7 @@ const LIFECYCLE = [
   { key: "clearance", label: "Clearance", desc: "Verify rolling 60s window drains and episodes clear." },
 ];
 
-export function ChaosPlayground({ experiments }: { experiments: CuratedExperiment[] }) {
+export function ChaosPlayground({ experiments, showCommand = false }: { experiments: CuratedExperiment[]; showCommand?: boolean }) {
   const [selectedId, setSelectedId] = useState(CHAOS_SCENARIOS[0]!.id);
   const scenario = CHAOS_SCENARIOS.find((s) => s.id === selectedId) ?? CHAOS_SCENARIOS[0]!;
   const related = experiments.filter((e) => scenario.measuredExampleIds.includes(e.id));
@@ -156,11 +156,11 @@ export function ChaosPlayground({ experiments }: { experiments: CuratedExperimen
           </div>
         </div>
 
-        <details className="mt-4 rounded border border-border bg-canvas/60 p-3">
+        {showCommand && <details className="mt-4 rounded border border-border bg-canvas/60 p-3">
           <summary className="text-sm"><Terminal className="inline" size={16} /> Local runner command</summary>
           <p className="flex gap-2 text-sm text-amber-200"><ShieldAlert size={18} />This command applies a real fault. Use only in your isolated local lab with a fresh experiment ID.</p>
           <pre className="mt-3 whitespace-pre-wrap break-all font-mono text-sm text-sky-200">{scenario.runnerCommand}</pre>
-        </details>
+        </details>}
       </div>
 
       <div className="rounded-md border border-border bg-panel p-4">

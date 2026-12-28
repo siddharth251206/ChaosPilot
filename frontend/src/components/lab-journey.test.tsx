@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import Playground from "@/app/playground/page";
+import { getOperatingMode } from "@/lib/mode";
 import Overview from "@/app/page";
 import Incidents from "@/app/incidents/page";
 import Incident from "@/app/incidents/[incident_id]/page";
@@ -24,6 +26,8 @@ it("keeps Demo offline even on deep links to local records", async () => {
   vi.stubGlobal("fetch", fetchSpy);
   const searchParams = Promise.resolve({});
   render(await Overview());
+  render(Playground());
+  expect(screen.queryByText(/Local runner command/)).toBeNull();
   render(await Incidents({ searchParams }));
   render(await Incident({ params: Promise.resolve({ incident_id: "inc-test" }), searchParams }));
   render(await Reliability());
@@ -80,4 +84,22 @@ it("identifies missing reports after an episode request fails", async () => {
   render(await Reliability());
   expect(screen.getByText(/Could not load episodes/)).toBeVisible();
   expect(screen.queryByText(/No anomaly episodes were found/)).toBeNull();
+});
+
+it("defaults to offline mode and requires a deliberate lab selection", () => {
+  for (const mode of [undefined, "", "production", "deom", "demo"]) {
+    vi.stubEnv("CHAOSPILOT_MODE", mode);
+    expect(getOperatingMode()).toBe("demo");
+  }
+  vi.stubEnv("CHAOSPILOT_MODE", "lab");
+  expect(getOperatingMode()).toBe("lab");
+});
+
+it("keeps disconnected Lab distinct from the historical archive", async () => {
+  vi.stubEnv("CHAOSPILOT_MODE", "lab");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  render(await Overview());
+  expect(screen.getByText(/Local data unavailable/)).toBeVisible();
+  expect(screen.getByText(/Historical replay · Exp 019/)).toBeVisible();
+  expect(screen.queryByText("0 active")).toBeNull();
 });

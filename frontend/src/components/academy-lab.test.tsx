@@ -8,6 +8,8 @@ describe("AcademyLab", () => {
     expect(screen.getByText("2.095 s")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Exp 005 Coarse/i }));
     expect(screen.getByText("2.950 s")).toBeInTheDocument();
+    expect(screen.getByText("2.001 s")).toBeVisible();
+    expect(screen.getByText("0.949 s")).toBeVisible();
   });
 
   it("evaluates fail-closed policy simulator deterministically", () => {

@@ -7,6 +7,7 @@ import { getOperatingMode } from "@/lib/mode";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
+  icons: { icon: "/orbit.svg" },
   title: "ChaosPilot — Reliability Engineering Lab",
   description: "Read-only operations center, historical experiment replays, explainable AI workflows, and interactive SRE academy for ChaosPilot.",
 };

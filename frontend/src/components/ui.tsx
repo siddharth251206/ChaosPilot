@@ -56,12 +56,12 @@ export function Panel({
   return (
     <section className={`rounded-md border border-border bg-panel ${className}`}>
       {title || action ? (
-        <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-4 py-3">
           <div>
             {title ? <h2 className="text-sm font-semibold tracking-tight text-slate-100">{title}</h2> : null}
             {subtitle ? <p className="mt-0.5 text-xs text-muted">{subtitle}</p> : null}
           </div>
-          {action ? <div className="shrink-0">{action}</div> : null}
+          {action ? <div className="max-w-full">{action}</div> : null}
         </div>
       ) : null}
       <div className="p-4">{children}</div>

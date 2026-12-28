@@ -232,3 +232,20 @@ Use 390, 768 and 1440 px wide Chrome viewports with reduced motion. Check keyboa
 3. At /compare choose Exp 019 and Exp 022. Confirm 70.275 s verification applies only to 019. Exp 022 has a separate clearance duration. Check missing values stay unavailable.
 4. Answer the telemetry question at /monitor. Walk all seven /investigate stages using Enter, open the policy exercise and test the disabled and enabled decisions. All interactions must remain local.
 5. With local services running, check the Operations charts, active records, manual refresh, opt-in refresh and audit timeline. For isolated rendering tests, use loopback GET fixtures based on `evidence/experiment-022/reliability-at-detection.json` and `prometheus-exports.json`. Map by signal because archived queries include route selectors. Order, dependency and Payment latency and Order throughput each contain 40 samples. The 5xx series contains no samples and should have no drawn line. A fixture run does not verify real service connectivity or runtime health.
+
+## v1.0 release-readiness check (`EV-057`, 2026-12-28)
+
+* **Go (`gofmt`, `go vet`, unit + `-race`):** `services/api` `21/21`, `workloads/order-service` `5/5`, `workloads/payment-service` `4/4` packages **PASS**.
+* **Python & scripts:** `agents/` `.venv/bin/python -m pytest -q` **`50 passed`**, `.venv/bin/ruff check .` clean; `scripts/tests` **`22/22 OK`**; `./scripts/test-scripts.sh` **PASS**. *(Note: `.venv/bin/ruff check ../scripts/` reported 1 `E402` on intentional `sys.path.insert` before `import experiment_runner` at `scripts/tests/test_experiment_runner.py:27`.)*
+* **Contracts & replay audit:** `13/13` Draft 2020-12 schemas valid; `python3 frontend/tools/check_replays.py` **`14 runs, 58 stages, 183 finite measurements, 49 unavailable`** exact match.
+* **Frontend (`next@15.5.31`, `react@19.1.10`, `vitest@4.1.12`, `jsdom@27.4.0`):** **`npm audit --omit=dev`: `0` vulnerabilities; `npm audit` (all): `0` vulnerabilities**; `npm run lint` (`--max-warnings=0`), `npm run typecheck`, `npm test` (**`12/12` files / `42/42` tests**), `npm run build` (`13` routes) **PASS**; `.next/static` & `frontend/src` `0` secret/risky-sink matches; **`13/13` fail-closed Demo SSR routes HTTP `200`** (`X-Powered-By=None`).
+* **Blocked / pending owner verification:** Live 7-service Docker stack & Lab frontend verification (`docker` unavailable in WSL2 distro) and live runner `v2.0` `timeout_3000ms` retry (`exp-023-timeout-02`) & `disconnect` (`exp-024-disconnect-01`) trials documented in [RELEASE_CHECKLIST_V1.md](RELEASE_CHECKLIST_V1.md).
+
+## Final v1.0 live integration review (`EV-058`, 2026-12-28)
+
+* **Live 7-service Docker Compose stack:** All 7 containers healthy (`api`, `investigator`, `postgres`, `order-service`, `payment-service`, `toxiproxy`, `prometheus`), Prometheus `2/2 UP`, Toxiproxy `enabled: true, toxics: []`, running API flags all `false`.
+* **Runner `v2.0` live trials archived & verified:**
+  * `exp-023-timeout-02` ([evidence/experiment-023/](evidence/experiment-023/README.md)): `COMPLETED`/`0`, both rules correlated (`28388.157 ms` / `33389.655 ms`, `5001.498 ms` stagger), `242` `201` / `13` `504`, `0` transport errors; Draft 2020-12 reliability reports valid. Prior `exp-023-timeout-01` preserved.
+  * `exp-024-disconnect-01` ([evidence/experiment-024/](evidence/experiment-024/README.md)): `COMPLETED`/`0`, `http_error_ratio_5xx` TTD `21725.949 ms`, `264` `201` / `48` `502` (avg `2.51 ms`), clean-only restore verified; Draft 2020-12 reliability reports valid.
+* **Live Lab frontend (`CHAOSPILOT_MODE=lab`):** `10/10` HTTP `200` SSR checks PASS (`X-Powered-By=None`) against live Go API, Prometheus (`2/2 UP`, 15m charts), PostgreSQL (`budget|6|0|5`, `anomalies=16`, `0` active), and all `5` local manifests on `/playground`.
+* **Lint fix:** `ruff check scripts/` clean under both root and `agents/` configs after switching `scripts/tests/test_experiment_runner.py` to stdlib `importlib.util.spec_from_file_location` (`22/22 OK`).

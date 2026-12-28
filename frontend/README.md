@@ -32,8 +32,8 @@ See the [UX review and navigation plan](UX_REVIEW.md) for the walkthrough and fo
 
 ## Operating Modes
 
-- **`CHAOSPILOT_MODE=lab`** (default): Queries loopback read-only Go API (`127.0.0.1:8080`), allowlisted Prometheus (`127.0.0.1:9090`), and optional read-only `CHAOSPILOT_RUNNER_DIR` (`~/chaospilot-evidence/runner-runs`). Never substitutes replayed data for live telemetry.
-- **`CHAOSPILOT_MODE=demo`**: Offline lessons, browser simulations and curated historical evidence; skips all backend/Prometheus/runner reads and displays a prominent `Demo · Offline` badge.
+- **`CHAOSPILOT_MODE=demo`** (default, fail-closed): Offline lessons, browser simulations and curated historical evidence; skips all backend/Prometheus/runner reads and displays a prominent `Demo · Offline` badge. Copy [`.env.demo.example`](.env.demo.example) for zero-secret public demo deployment.
+- **`CHAOSPILOT_MODE=lab`** (explicit opt-in): Queries loopback read-only Go API (`127.0.0.1:8080`), allowlisted Prometheus (`127.0.0.1:9090`), and optional read-only `CHAOSPILOT_RUNNER_DIR` (`~/chaospilot-evidence/runner-runs`). Never substitutes replayed data for live telemetry.
 
 For proposed browser-triggered local experiment execution (not implemented), see [LAB_CONTROLLER_DESIGN.md](LAB_CONTROLLER_DESIGN.md).
 

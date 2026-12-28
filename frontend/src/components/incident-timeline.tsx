@@ -43,7 +43,7 @@ export function IncidentTimeline({
   return (
     <Panel
       title="Chronological Audit Timeline"
-      subtitle="Append-only incident_events (equal timestamps use deterministic ID tie-breaker)"
+      subtitle="Recorded events across every episode of this incident."
       action={
         nextCursor ? (
           <Link

@@ -95,8 +95,8 @@ export default async function ReliabilityIndexPage() {
         </p>
       </header>
 
-      <NoticeBanner kind="info" title="External ground-truth TTD, TTR, MTTD, and MTTR are not stored in the Go domain database">
-        Missing timings render honestly as <span className="font-mono">Unavailable</span> and are never coerced to <span className="font-mono">0</span>. Breach confirmation time is not fault TTD.
+      <NoticeBanner kind="info" title="How to read these timings">
+        Confirmation starts at the first observed breach. Measuring from fault injection requires an external experiment clock. <Link href="/compare" className="underline">Compare recorded trials</Link>
       </NoticeBanner>
 
       {missingEpisodes > 0 && (

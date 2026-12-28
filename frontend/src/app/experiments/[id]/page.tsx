@@ -62,11 +62,11 @@ export default async function ExperimentReplayPage({
       <TimelineReplay experiment={exp} />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Measured Timings" subtitle="Single-trial (n=1), never statistical MTTD/MTTR">
+        <Panel title="Measured Timings" subtitle="One run. Detection measures time from injection to confirmation.">
           <div className="grid grid-cols-2 gap-2.5 font-mono text-[11px] sm:grid-cols-3">
             <MetricBox label="Detection" value={formatRawMs(exp.timings.ttdMs)} />
             <MetricBox label="Breach Confirm" value={formatRawMs(exp.timings.breachConfirmMs)} />
-            <MetricBox label="Fault Duration" value={formatRawMs(exp.timings.faultDurationMs)} />
+            <MetricBox label="Fault Duration" value={exp.runnerStatus === "BASELINE_FAILED" ? "No injection" : formatRawMs(exp.timings.faultDurationMs)} />
             <MetricBox label="Removal → Clear" value={formatRawMs(exp.timings.removalToClearanceMs)} />
             <MetricBox label="Investigation" value={formatRawMs(exp.timings.investigationMs)} />
             <MetricBox label="Actuator Exec" value={formatRawMs(exp.timings.actuatorMs)} />

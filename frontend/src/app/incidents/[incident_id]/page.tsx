@@ -69,6 +69,7 @@ export default async function IncidentDetailPage({
           kind={incidentRes.kind === "disconnected" ? "disconnected" : "warn"}
           title={incidentRes.kind === "not_found" ? "Incident not found" : "Unable to load incident"}
         >
+          <h1 className="sr-only">Incident details unavailable</h1>
           {incidentRes.message} (<span className="font-mono">{incidentId}</span>)
         </NoticeBanner>
       </div>
@@ -231,11 +232,11 @@ export default async function IncidentDetailPage({
 
       <Panel
         title={anomaliesRes.ok ? `Anomaly Episodes (${episodes.length})` : "Anomaly Episodes"}
-        subtitle="Select an episode to see its investigation, evidence and report."
+        subtitle="An episode tracks one rule from detection to clearance. The audit timeline covers the whole incident."
         action={
           anomaliesRes.ok && anomaliesRes.data.next_cursor ? (
             <Link
-              href={buildUrl({ anomalies_cursor: anomaliesRes.data.next_cursor })}
+              href={buildUrl({ episode: "", anomalies_cursor: anomaliesRes.data.next_cursor })}
               className="rounded border border-border bg-elevated px-2.5 py-1 text-xs text-sky-300 hover:border-sky-500/40"
             >
               Next episodes page →
@@ -251,14 +252,17 @@ export default async function IncidentDetailPage({
           <EmptyState title="No anomaly episodes recorded" description="No anomaly opening events were returned for this incident." />
         ) : (
           <div className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <details>
+              <summary className="text-sm">Choose an episode · {selectedEpisode ? formatUtcShort(selectedEpisode.opened_at) : "View list"}</summary>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {episodes.map((ep) => {
                 const isSelected = ep.opening_event_id === selectedEpisodeId;
                 const isActive = !ep.cleared_at;
                 return (
                   <Link
                     key={ep.opening_event_id}
-                    href={buildUrl({ episode: ep.opening_event_id })}
+                    aria-current={isSelected ? "true" : undefined}
+                    href={buildUrl({ episode: ep.opening_event_id, anomalies_cursor: anomaliesCursor })}
                     className={`rounded border p-2.5 text-left transition-colors ${
                       isSelected
                         ? "border-sky-500/60 bg-sky-500/10"
@@ -282,16 +286,17 @@ export default async function IncidentDetailPage({
                   </Link>
                 );
               })}
-            </div>
+              </div>
+            </details>
 
             {selectedEpisodeId ? (
               <div className="rounded border border-border bg-canvas/50 px-3 py-2 font-mono text-[11px] text-muted">
-                Selected scope: <span className="text-sky-300">{selectedEpisodeId}</span>
+                Selected episode · <span className="text-sky-300" title={selectedEpisodeId}>{selectedEpisodeId.slice(0, 16)}…</span>
                 {selectedEpisode ? (
                   <>
-                    {" "}· rule=<span className="text-slate-200">{selectedEpisode.rule_id}</span>
-                    {" "}· opened=<span className="text-slate-200">{formatUtcShort(selectedEpisode.opened_at)}</span>
-                    {" "}· cleared=<span className="text-slate-200">{selectedEpisode.cleared_at ? formatUtcShort(selectedEpisode.cleared_at) : "ACTIVE"}</span>
+                    {" "}· <span className="text-slate-200">{selectedEpisode.rule_id}</span>
+                    {" "}· Opened <span className="text-slate-200">{formatUtcShort(selectedEpisode.opened_at)}</span>
+                    {" "}· <span className="text-slate-200">{selectedEpisode.cleared_at ? `Cleared ${formatUtcShort(selectedEpisode.cleared_at)}` : "ACTIVE"}</span>
                   </>
                 ) : (
                   <span className="text-amber-300"> (deep-linked episode not in current anomalies page)</span>
@@ -314,7 +319,8 @@ export default async function IncidentDetailPage({
           return (
             <Link
               key={t.id}
-              href={buildUrl({ tab: t.id, events_cursor: undefined })}
+              aria-current={active ? "page" : undefined}
+              href={buildUrl({ tab: t.id, anomalies_cursor: anomaliesCursor })}
               className={`border-b-2 px-4 py-2 text-xs font-medium transition-colors ${
                 active
                   ? "border-sky-400 text-slate-100"

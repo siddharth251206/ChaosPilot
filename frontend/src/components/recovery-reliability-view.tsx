@@ -113,8 +113,8 @@ export function RecoveryReliabilityView({
       >
         {recoveryApiDisabledNote ? (
           <div className="mb-3">
-            <NoticeBanner kind="info" title="Detailed recovery endpoint disabled">
-              {recoveryApiDisabledNote} Core recovery and verification data below comes from the read-only reliability snapshot.
+            <NoticeBanner kind="info" title={recoveryApiDisabledNote.includes("503") ? "Detailed recovery endpoint disabled" : "Recovery details unavailable"}>
+              {recoveryApiDisabledNote} The reliability report still provides the recorded action and verification summary.
             </NoticeBanner>
           </div>
         ) : null}
@@ -171,7 +171,7 @@ export function RecoveryReliabilityView({
                   </div>
 
                   {verDetail && verDetail.observations.length > 0 ? (
-                    <div className="overflow-x-auto rounded border border-border">
+                    <div role="region" aria-label="Verification observations" tabIndex={0} className="overflow-x-auto rounded border border-border">
                       <table className="w-full text-left text-[11px] font-mono">
                         <thead className="border-b border-border bg-canvas/70 text-[10px] uppercase text-muted">
                           <tr>

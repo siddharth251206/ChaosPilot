@@ -25,7 +25,7 @@ export default function PlaygroundPage() {
         </Link>
       </header>
 
-      <ChaosPlayground experiments={CURATED_EXPERIMENTS} />
+      <ChaosPlayground experiments={CURATED_EXPERIMENTS} showCommand={!isDemo} />
 
       {!isDemo && <Panel
         title={`Local Runner Manifest Feed (${runnerData.items.length})`}
@@ -41,7 +41,7 @@ export default function PlaygroundPage() {
             description="Run scripts/experiment_runner.py locally to populate manifest.json and summary.json records."
           />
         ) : (
-          <div className="overflow-x-auto rounded border border-border">
+          <div role="region" aria-label="Local runner records" tabIndex={0} className="overflow-x-auto rounded border border-border">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border bg-elevated/70 text-[10px] uppercase tracking-wider text-muted">
                 <tr>

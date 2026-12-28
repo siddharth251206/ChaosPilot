@@ -158,7 +158,7 @@ export function InvestigationView({
                       <h3 className="mb-2 text-xs font-semibold text-slate-200">
                         Evidence Citations ({prop.evidence_citations.length})
                       </h3>
-                      <div className="overflow-x-auto rounded border border-border">
+                      <div role="region" aria-label="Evidence citations" tabIndex={0} className="overflow-x-auto rounded border border-border">
                         <table className="w-full text-left text-xs">
                           <thead className="border-b border-border bg-elevated/70 text-[10px] uppercase tracking-wider text-muted">
                             <tr>

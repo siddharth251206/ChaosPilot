@@ -82,6 +82,8 @@ export function TimelineReplay({ experiment }: { experiment: CuratedExperiment }
     return () => window.clearTimeout(timer);
   }, [playing, idx, stages.length, speedMs]);
 
+  const hasSamples = stages.some(st => Object.values(st.metrics).some(value => value !== null));
+  const hasErrors = stages.some(st => st.metrics.errorRatePct !== null);
   const chartData = stages.map((st, i) => ({
     name: `Step ${i + 1}`,
     label: st.label,
@@ -183,8 +185,9 @@ export function TimelineReplay({ experiment }: { experiment: CuratedExperiment }
           </div>
           <p className="mt-2.5 text-xs leading-relaxed text-slate-200">{current.summary}</p>
 
-          {guided ? <OrderWindows /> : <>
-          <p className="mt-4 text-sm text-muted">Curated replay values · stage snapshots</p>
+          {guided ? <OrderWindows /> : !hasSamples ?
+            <p className="mt-4 text-sm text-muted">No stage telemetry was archived. The baseline ended before fault injection.</p> : <>
+          <p className="mt-4 text-sm text-muted">Last archived sample at or before this step (within 5 s). Window summaries may differ.</p>
           <div className="mt-4 grid grid-cols-2 gap-2.5 xl:grid-cols-4">
             <div className="rounded border border-border bg-elevated/40 p-2.5">
               <div className="text-[10px] uppercase tracking-wider text-muted">Order p95</div>
@@ -243,7 +246,7 @@ export function TimelineReplay({ experiment }: { experiment: CuratedExperiment }
                   }`}
                 >
                   <span className="min-w-0">{i + 1}. {st.label}</span>
-                  <span className="shrink-0 font-mono text-[10px] text-subtle">+{st.offsetSec.toFixed(0)}s</span>
+                  <span className="shrink-0 font-mono text-[10px] text-subtle">+{st.offsetSec.toFixed(1)}s</span>
                 </button>
               </li>
             ))}
@@ -251,10 +254,10 @@ export function TimelineReplay({ experiment }: { experiment: CuratedExperiment }
         </div>
       </div>
 
-      {!guided && (
+      {!guided && hasSamples && (
       <div className="rounded-md border border-border bg-panel p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-slate-200">Order p95 (ms, left) · 5xx (%, right) by stage</h3>
+          <h3 className="text-xs font-semibold text-slate-200">Order p95 (ms){hasErrors ? " · 5xx (%, right)" : " · 5xx unavailable"} by stage</h3>
           <span className="font-mono text-[10px] text-subtle">Active marker: {current.label}</span>
         </div>
         <div className="h-56 w-full">
@@ -263,11 +266,11 @@ export function TimelineReplay({ experiment }: { experiment: CuratedExperiment }
               <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
               <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#adbbcd" }} stroke="#222c3c" />
               <YAxis tick={{ fontSize: 10, fill: "#adbbcd" }} stroke="#222c3c" />
-              <YAxis yAxisId="errors" orientation="right" width={36} domain={[0, 100]} tick={{ fontSize: 11, fill: "#fda4af" }} />
+              {hasErrors && <YAxis yAxisId="errors" orientation="right" width={36} domain={[0, 100]} tick={{ fontSize: 11, fill: "#fda4af" }} />}
               <Tooltip contentStyle={{ backgroundColor: "#10161f", borderColor: "#222c3c", fontSize: "11px" }} />
               <ReferenceLine x={chartData[idx]?.name} stroke="#38bdf8" strokeDasharray="3 3" />
               <Line isAnimationActive={false} type="linear" dataKey="orderP95Ms" name="Order p95 (ms)" stroke="#38bdf8" strokeWidth={2} connectNulls={false} />
-              <Line isAnimationActive={false} type="linear" yAxisId="errors" dataKey="errorRatePct" name="5xx (%)" stroke="#f43f5e" strokeWidth={2} connectNulls={false} />
+              {hasErrors && <Line isAnimationActive={false} type="linear" yAxisId="errors" dataKey="errorRatePct" name="5xx (%)" stroke="#f43f5e" strokeWidth={2} connectNulls={false} />}
             </LineChart>
           </ResponsiveContainer>
         </div>

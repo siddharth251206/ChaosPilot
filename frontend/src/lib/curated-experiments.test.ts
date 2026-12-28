@@ -24,3 +24,18 @@ describe("curated-experiments integrity", () => {
     }
   });
 });
+
+it("keeps every replay clock aligned with its first recorded event", () => {
+  for (const run of CURATED_EXPERIMENTS) {
+    const origin = Date.parse(run.replay[0]!.timestamp);
+    for (const stage of run.replay) {
+      expect(Math.abs(Date.parse(stage.timestamp) - origin - stage.offsetSec * 1000)).toBeLessThanOrEqual(1.01);
+    }
+  }
+});
+
+it("leaves absent telemetry missing and keeps the baseline mean out of p95", () => {
+  const failed = getCuratedExperiment("exp-023-timeout-01")!;
+  expect(failed.replay.every(s => Object.values(s.metrics).every(v => v === null))).toBe(true);
+  expect(getCuratedExperiment("experiment-022")!.replay.every(s => s.metrics.errorRatePct === null)).toBe(true);
+});

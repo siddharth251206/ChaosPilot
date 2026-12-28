@@ -8,6 +8,7 @@ sleep child process inside a temp directory.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import os
@@ -24,7 +25,11 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import experiment_runner as er
+_spec = importlib.util.spec_from_file_location("experiment_runner", SCRIPTS_DIR / "experiment_runner.py")
+assert _spec is not None and _spec.loader is not None
+er = importlib.util.module_from_spec(_spec)
+sys.modules["experiment_runner"] = er
+_spec.loader.exec_module(er)
 
 
 def _expected_toxic(latency_ms: int = 1000, **overrides: Any) -> dict[str, Any]:

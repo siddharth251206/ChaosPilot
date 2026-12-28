@@ -35,10 +35,10 @@ export function LiveMetricsPanel({ snapshot }: { snapshot: LivePrometheusSnapsho
 
   const data = Array.from(merged.values()).sort((a, b) => a.ts.localeCompare(b.ts));
 
-  if (data.length === 0) {
+  if (!data.some(row => [row.orderP95, row.paymentP95, row.depP95, row.rps, row.errPct].some(Number.isFinite))) {
     return (
       <div className="rounded border border-dashed border-border px-4 py-6 text-center text-xs text-muted">
-        Prometheus responded, but no range samples were returned for the last 15 minutes (stack may be idle).
+        {snapshot.queryErrors ? "Range queries failed. Check Prometheus and refresh." : "No usable workload samples in the last 15 minutes. Scrapes can succeed while services are idle."}
       </div>
     );
   }

@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!frontend/.env.demo.example
 
 # Python virtual environments & caches
 .venv/

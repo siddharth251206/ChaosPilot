@@ -40,7 +40,7 @@ export function AcademyLab({ initial }: { initial?: string }) {
   const coarseBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
   const refinedBuckets = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 5, 10];
   const interpP95 = bucketMode === "coarse" ? 2.95 : 2.095;
-  const trueMean = 1.991;
+  const trueMean = bucketMode === "coarse" ? 2.001118 : 1.990924;
 
   // Interactive Lab 4: Hysteresis simulator
   const [obsValue, setObsValue] = useState(0.6);
@@ -55,7 +55,7 @@ export function AcademyLab({ initial }: { initial?: string }) {
       : obsValue <= recoverThresh
         ? `RECOVERY (+1 toward 3/3 CLEAR)`
         : obsValue <= openThresh
-          ? "DEADBAND HOLD (neither clears nor resets open state)"
+          ? "OPEN · between thresholds, recovery streak resets"
           : "STILL BREACHING (recovery streak reset to 0)";
 
   // Interactive Lab 7: Policy fail-closed simulator
@@ -122,7 +122,7 @@ export function AcademyLab({ initial }: { initial?: string }) {
               <span className="font-mono">2000 ms</span> timeout and zero retries. Three failure modes produce completely distinct telemetry signatures:
             </p>
             <div className="grid gap-3 md:grid-cols-3">
-              <SignatureCard title="Slow (1000 ms)" code="HTTP 201" desc="Stays under 2000 ms timeout. High p95 (~1.35 s), 0% 5xx. Throughput drops on closed-loop workers." refExp="Exp 007 / 010 / 022" />
+              <SignatureCard title="Slow (1000 ms)" code="HTTP 201" desc="Stays under 2000 ms timeout. High tail latency even when orders succeed. Throughput drops on closed-loop workers." refExp="Exp 007 / 010 / 022" />
               <SignatureCard title="Timeout (3000 ms)" code="HTTP 504" desc="Exceeds 2000 ms deadline. Both p95 AND 5xx breach. Payment may still finish approving — ambiguous outcome!" refExp="Exp 008 / 011 / 013" />
               <SignatureCard title="Disconnect" code="HTTP 502" desc="Proxy disabled. Fast-fail in ~3 ms (transport_error). Latency stays flat while 5xx spikes & Payment counter freezes." refExp="Exp 009 / 012" />
             </div>
@@ -133,20 +133,20 @@ export function AcademyLab({ initial }: { initial?: string }) {
           <>
             <LessonHeader num="02" title="Prometheus Metrics & Latency Histograms" refPath="workloads/order-service/internal/metrics/metrics.go" />
             <p className="text-xs leading-relaxed text-slate-300">
-              Prometheus <span className="font-mono">histogram_quantile(0.95, ...)</span> linearly interpolates inside the bucket where the 95th percentile falls.
+              The p95 is the time within which roughly 95% of requests finish. Prometheus estimates it from groups of requests called buckets.
               Compare ChaosPilot&apos;s real <strong>Exp 005</strong> (coarse) vs <strong>Exp 006</strong> (19 refined buckets around <span className="font-mono">2.0 s</span>):
             </p>
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setBucketMode("coarse")}
+                aria-pressed={bucketMode === "coarse"} onClick={() => setBucketMode("coarse")}
                 className={`rounded border px-3 py-1.5 font-mono text-xs ${bucketMode === "coarse" ? "border-amber-500/50 bg-amber-500/15 text-amber-200" : "border-border bg-elevated text-muted"}`}
               >
                 Exp 005 Coarse (11 buckets)
               </button>
               <button
                 type="button"
-                onClick={() => setBucketMode("refined")}
+                aria-pressed={bucketMode === "refined"} onClick={() => setBucketMode("refined")}
                 className={`rounded border px-3 py-1.5 font-mono text-xs ${bucketMode === "refined" ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200" : "border-border bg-elevated text-muted"}`}
               >
                 Exp 006 Refined (19 buckets)
@@ -185,7 +185,7 @@ export function AcademyLab({ initial }: { initial?: string }) {
               </div>
             </div>
             <p className="text-[11px] text-muted">
-              Adding buckets at <span className="font-mono">1.9 s, 2.0 s, 2.1 s</span> reduced the p95 interpolation error by <strong>89.03%</strong> in Exp 006 (<span className="font-mono">0.949 s → 0.104 s</span>).
+              Between these runs, the gap between estimated p95 and mean latency shrank by <strong>89.03%</strong> (0.949 s → 0.104 s). The mean is a reference point, not the true p95.
             </p>
           </>
         ) : null}
@@ -196,7 +196,7 @@ export function AcademyLab({ initial }: { initial?: string }) {
             <p className="text-xs leading-relaxed text-slate-300">
               ChaosPilot evaluates two pure deterministic rules per service on every 60 s window snapshot. Defaults are explicitly provisional experimental values:
             </p>
-            <div className="overflow-x-auto rounded border border-border">
+            <div role="region" aria-label="Detector rules" tabIndex={0} className="overflow-x-auto rounded border border-border">
               <table className="w-full text-left font-mono text-xs">
                 <thead className="border-b border-border bg-elevated/70 text-[10px] uppercase text-muted">
                   <tr>
@@ -229,14 +229,14 @@ export function AcademyLab({ initial }: { initial?: string }) {
           <>
             <LessonHeader num="04" title="Rolling Windows & Hysteresis Simulator" refPath="services/api/internal/detection/stateful.go" />
             <p className="text-xs leading-relaxed text-slate-300">
-              Single-sample spikes cause alert flapping. ChaosPilot requires <strong>3 consecutive breaches</strong> to open, <strong>3 consecutive recoveries</strong> below the lower threshold to clear, and resets pending streaks if evaluation gaps exceed <span className="font-mono">15 s</span>.
+              Single-sample spikes cause alert flapping. ChaosPilot requires <strong>3 consecutive breaches</strong> to open, <strong>3 consecutive recoveries</strong> at or below the lower threshold to clear, and resets pending streaks if evaluation gaps exceed <span className="font-mono">15 s</span>.
             </p>
             <div className="rounded border border-border bg-elevated/40 p-4 space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <Sliders className="h-4 w-4 text-sky-400" aria-hidden="true" />
                 <span className="text-xs text-slate-200">Current State:</span>
-                <button type="button" onClick={() => setStreakMode("healthy")} className={`rounded border px-2.5 py-1 font-mono text-[11px] ${streakMode === "healthy" ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200" : "border-border text-muted"}`}>HEALTHY</button>
-                <button type="button" onClick={() => setStreakMode("open")} className={`rounded border px-2.5 py-1 font-mono text-[11px] ${streakMode === "open" ? "border-rose-500/50 bg-rose-500/15 text-rose-200" : "border-border text-muted"}`}>OPEN</button>
+                <button type="button" aria-pressed={streakMode === "healthy"} onClick={() => setStreakMode("healthy")} className={`rounded border px-2.5 py-1 font-mono text-[11px] ${streakMode === "healthy" ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200" : "border-border text-muted"}`}>HEALTHY</button>
+                <button type="button" aria-pressed={streakMode === "open"} onClick={() => setStreakMode("open")} className={`rounded border px-2.5 py-1 font-mono text-[11px] ${streakMode === "open" ? "border-rose-500/50 bg-rose-500/15 text-rose-200" : "border-border text-muted"}`}>OPEN</button>
               </div>
               <div>
                 <div className="flex justify-between font-mono text-xs">
